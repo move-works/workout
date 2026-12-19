@@ -1,0 +1,11 @@
+{
+  "name": "workout — 筋トレ記録",
+  "short_name": "workout",
+  "description": "40〜50代が、無理なく続けられる筋トレ記録アプリ",
+  "start_url": ".",
+  "display": "standalone",
+  "orientation": "portrait",
+  "background_color": "#F6F2E9",
+  "theme_color": "#F6F2E9",
+  "lang": "ja"
+}
