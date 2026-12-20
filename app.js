@@ -80,6 +80,9 @@
   function esc(s) { return String(s).replace(/[&<>"']/g, function (c) { return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]; }); }
   function fmt(n) { return String(Math.round(n * 100) / 100); }
   function clamp(v, lo, hi) { return Math.min(hi, Math.max(lo, v)); }
+  /* 重さを使う種目か。記録に印がなければ、重さが0より大きいかで決める */
+  function usesWeight(it) { return typeof it.useWeight === 'boolean' ? it.useWeight : it.weight > 0; }
+  function summary(it) { return (usesWeight(it) ? fmt(it.weight) + 'kg × ' : '') + it.reps + '回 × ' + it.sets + 'セット'; }
   function face(l, size) {
     return '<svg viewBox="0 0 32 32" width="' + size + '" height="' + size + '" role="img" aria-label="' + MOODS[l] + '"><circle cx="16" cy="16" r="14" fill="none" stroke="currentColor" stroke-width="2"/><circle cx="11" cy="13" r="1.7" fill="currentColor"/><circle cx="21" cy="13" r="1.7" fill="currentColor"/><path d="' + MOUTH[l] + '" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg>';
   }
@@ -96,7 +99,7 @@
       var ss = data.logs[keys[i]].sessions || [];
       for (j = ss.length - 1; j >= 0; j--) {
         for (k = 0; k < ss[j].items.length; k++) {
-          if (ss[j].items[k].name === name) { var it = ss[j].items[k]; return { weight: it.weight, reps: it.reps, sets: it.sets }; }
+          if (ss[j].items[k].name === name) { var it = ss[j].items[k]; return { weight: it.weight, reps: it.reps, sets: it.sets, useWeight: usesWeight(it) }; }
         }
       }
     }
@@ -175,7 +178,7 @@
         h += '<div class="card"><div class="cap">' + (status === 'done' ? 'もう1つ記録する' : '今日のメニュー') + '</div>';
         h += '<div class="list" style="margin-top:2px">' + menu.exercises.map(function (ex) {
           var p = lastValues(ex.name) || ex;
-          return '<div><b>' + esc(ex.name) + '</b><span class="n sub">' + fmt(p.weight) + 'kg × ' + p.reps + '回 × ' + p.sets + '</span></div>';
+          return '<div><b>' + esc(ex.name) + '</b><span class="n sub">' + summary(p) + '</span></div>';
         }).join('') + '</div>';
         if (data.menus.length > 1) {
           h += '<div class="cap" style="margin-top:12px">メニューを変える</div><div class="menus">' + data.menus.map(function (m) {
@@ -203,10 +206,10 @@
     r.items.forEach(function (ex, i) {
       var note = '';
       if (ex.prev) {
-        if (ex.prev.weight !== ex.weight) note = '前回 ' + fmt(ex.prev.weight) + 'kg から変更';
+        if (ex.useWeight && ex.prev.weight !== ex.weight) note = '前回 ' + fmt(ex.prev.weight) + 'kg から変更';
         else if (ex.prev.reps !== ex.reps || ex.prev.sets !== ex.sets) note = '前回から変更あり';
       }
-      h += '<div class="excard"><div class="exhead"><div><b>' + esc(ex.name) + '</b>' + (note ? '<div class="note">' + note + '</div>' : '') + '</div><button class="x" data-act="removeEx" data-i="' + i + '" aria-label="' + esc(ex.name) + 'をはずす">×</button></div><div class="chips">' + chipHtml(i, 'weight', ex) + chipHtml(i, 'reps', ex) + chipHtml(i, 'sets', ex) + '</div></div>';
+      h += '<div class="excard"><div class="exhead"><div><b>' + esc(ex.name) + '</b>' + (note ? '<div class="note">' + note + '</div>' : '') + '</div><button class="x" data-act="removeEx" data-i="' + i + '" aria-label="' + esc(ex.name) + 'をはずす">×</button></div><div class="chips">' + (ex.useWeight ? chipHtml(i, 'weight', ex) : '') + chipHtml(i, 'reps', ex) + chipHtml(i, 'sets', ex) + '</div><div style="margin-top:6px"><button class="link" data-act="toggleWeight" data-i="' + i + '">' + (ex.useWeight ? '重さを使わない' : '重さも記録する') + '</button></div></div>';
     });
     h += '<button class="add" data-act="addEx">＋ 種目を追加</button>';
     h += '<div class="bar"><button class="btn p big" data-act="finishRecord"' + (r.items.length ? '' : ' disabled style="opacity:.5"') + '>記録を完了する</button></div>';
@@ -266,7 +269,7 @@
       (sl.sessions || []).forEach(function (s) {
         var ach = typeof s.planned === 'number' && s.planned > 0
           ? (s.got === s.planned ? '<div class="note">全種目できました（' + s.got + '/' + s.planned + '）</div>' : '<div class="sub" style="font-size:.8125rem">' + s.planned + '種目中' + s.got + '種目</div>') : '';
-        h += '<div style="margin-top:8px"><b>' + esc(s.menuName) + '</b>' + ach + '<div class="sub n">' + s.items.map(function (it) { return esc(it.name) + ' ' + fmt(it.weight) + 'kg×' + it.reps + '×' + it.sets; }).join('<br>') + '</div></div>';
+        h += '<div style="margin-top:8px"><b>' + esc(s.menuName) + '</b>' + ach + '<div class="sub n">' + s.items.map(function (it) { return esc(it.name) + ' ' + summary(it); }).join('<br>') + '</div></div>';
       });
       if (sl.mood) h += '<div style="display:flex;align-items:center;gap:10px;margin-top:10px">' + face(sl.mood, 32) + '<span class="sub">体調 ' + MOODS[sl.mood] + '</span></div>';
       if (sl.memo) h += '<div style="margin-top:8px;font-size:.9375rem;line-height:1.5">' + esc(sl.memo) + '</div>';
@@ -331,8 +334,8 @@
       menuId: menu.id, menuName: menu.name, dirty: false,
       planned: menu.exercises.map(function (ex) { return ex.name; }),
       items: menu.exercises.map(function (ex) {
-        var p = lastValues(ex.name) || { weight: ex.weight, reps: ex.reps, sets: ex.sets };
-        return { name: ex.name, weight: p.weight, reps: p.reps, sets: p.sets, prev: { weight: p.weight, reps: p.reps, sets: p.sets } };
+        var p = lastValues(ex.name) || { weight: ex.weight, reps: ex.reps, sets: ex.sets, useWeight: usesWeight(ex) };
+        return { name: ex.name, weight: p.weight, reps: p.reps, sets: p.sets, useWeight: p.useWeight, prev: { weight: p.weight, reps: p.reps, sets: p.sets, useWeight: p.useWeight } };
       })
     };
     ui.view = 'record';
@@ -342,12 +345,12 @@
     var r = ui.record, k = dkey(new Date()), pbs = [];
     r.items.forEach(function (it) {
       var b = bestWeight(it.name);
-      if (b > 0 && it.weight > b) pbs.push({ name: it.name, weight: it.weight });
+      if (it.useWeight && b > 0 && it.weight > b) pbs.push({ name: it.name, weight: it.weight });
     });
     var log = getLog(k, true);
     log.type = 'done';
     var got = r.planned.filter(function (n) { return r.items.some(function (it) { return it.name === n; }); }).length;
-    log.sessions.push({ menuId: r.menuId, menuName: r.menuName, planned: r.planned.length, got: got, items: r.items.map(function (it) { return { name: it.name, weight: it.weight, reps: it.reps, sets: it.sets }; }) });
+    log.sessions.push({ menuId: r.menuId, menuName: r.menuName, planned: r.planned.length, got: got, items: r.items.map(function (it) { return { name: it.name, weight: it.weight, reps: it.reps, sets: it.sets, useWeight: !!it.useWeight }; }) });
     save();
     ui.finish = { menuName: r.menuName, count: r.items.length, pbs: pbs, mood: log.mood || null, memo: log.memo || '' };
     ui.record = null; ui.view = 'finish';
@@ -370,7 +373,9 @@
   function normItems(arr) {
     return (Array.isArray(arr) ? arr : []).slice(0, 100).map(function (it) {
       it = it || {};
-      return { name: str(it.name, 30), weight: num(it.weight, 0, 500, 0), reps: num(it.reps, 0, 200, 0), sets: num(it.sets, 0, 30, 0) };
+      var o = { name: str(it.name, 30), weight: num(it.weight, 0, 500, 0), reps: num(it.reps, 0, 200, 0), sets: num(it.sets, 0, 30, 0) };
+      if (typeof it.useWeight === 'boolean') o.useWeight = it.useWeight;
+      return o;
     }).filter(function (it) { return it.name; });
   }
   /* 読み込んだ内容から、想定した項目だけを取り出して作り直す。形が違えば null */
@@ -484,7 +489,7 @@
       var l = getLog(dkey(new Date()), true); l.mood = l.mood === n ? null : n; save();
     },
     recordBack: function () {
-      if (ui.record.items.some(function (it) { return it.prev && (it.prev.weight !== it.weight || it.prev.reps !== it.reps || it.prev.sets !== it.sets); }) && !window.confirm('記録はまだ保存されていません。もどりますか？')) return;
+      if (ui.record.items.some(function (it) { return it.prev && (it.prev.weight !== it.weight || it.prev.reps !== it.reps || it.prev.sets !== it.sets || it.prev.useWeight !== it.useWeight); }) && !window.confirm('記録はまだ保存されていません。もどりますか？')) return;
       ui.record = null; ui.view = 'home';
     },
     chip: function (v, el) { var i = +el.dataset.i, f = el.dataset.f; ui.sheet = { i: i, f: f, value: ui.record.items[i][f] }; },
@@ -501,9 +506,10 @@
       var name = window.prompt('種目の名前を入れてください');
       if (!name || !name.trim()) return;
       name = name.trim().slice(0, 30);
-      var p = lastValues(name) || { weight: 20, reps: 10, sets: 3 };
-      ui.record.items.push({ name: name, weight: p.weight, reps: p.reps, sets: p.sets, prev: lastValues(name) ? { weight: p.weight, reps: p.reps, sets: p.sets } : null });
+      var p = lastValues(name) || { weight: 0, reps: 10, sets: 3, useWeight: false };
+      ui.record.items.push({ name: name, weight: p.weight, reps: p.reps, sets: p.sets, useWeight: p.useWeight, prev: lastValues(name) ? { weight: p.weight, reps: p.reps, sets: p.sets, useWeight: p.useWeight } : null });
     },
+    toggleWeight: function (v, el) { var it = ui.record.items[+el.dataset.i]; it.useWeight = !it.useWeight; },
     finishRecord: finishRecord,
     finishClose: function () { endFinish(true); },
     finishSave: function () { endFinish(true); },
