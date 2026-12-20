@@ -95,9 +95,10 @@
     }
     return h + '</div>';
   }
-  function lastValues(name) {
+  function lastValues(name, upto) { /* upto（日付）以前の記録から探す。省略時は全部 */
     var keys = Object.keys(data.logs).sort().reverse(), i, j, k;
     for (i = 0; i < keys.length; i++) {
+      if (upto && keys[i] > upto) continue;
       var ss = data.logs[keys[i]].sessions || [];
       for (j = ss.length - 1; j >= 0; j--) {
         for (k = 0; k < ss[j].items.length; k++) {
@@ -107,9 +108,10 @@
     }
     return null;
   }
-  function bestWeight(name) {
+  function bestWeight(name, upto) { /* upto（日付）以前の最大の重さ。省略時は全部 */
     var best = 0;
     Object.keys(data.logs).forEach(function (k) {
+      if (upto && k > upto) return;
       (data.logs[k].sessions || []).forEach(function (s) {
         s.items.forEach(function (it) { if (it.name === name && it.weight > best) best = it.weight; });
       });
@@ -203,7 +205,8 @@
   }
   function viewRecord() {
     var r = ui.record;
-    var h = topBack(esc(r.menuName), r.items.length + '種目', 'recordBack');
+    var rd = parseKey(r.date), isPast = r.date !== dkey(new Date());
+    var h = topBack(esc(r.menuName), (isPast ? (rd.getMonth() + 1) + '/' + rd.getDate() + '（' + DOW[dowIdx(rd)] + '）・' : '') + r.items.length + '種目', 'recordBack');
     h += '<div style="height:12px"></div><div class="hint">数字は前回の値が入っています。変えたい所だけタップ</div>';
     r.items.forEach(function (ex, i) {
       var note = '';
@@ -220,10 +223,10 @@
   }
 
   function viewFinish() {
-    var f = ui.finish, goal = data.settings.weeklyGoal, cnt = weekDoneCount(new Date());
+    var f = ui.finish, goal = data.settings.weeklyGoal, fd = parseKey(f.date), isToday = f.date === dkey(new Date()), cnt = weekDoneCount(fd);
     var h = '<div class="top" style="justify-content:flex-end"><button class="ic" data-act="finishClose" aria-label="とじる">' + ICONS.x + '</button></div>';
-    h += '<div style="padding:0 20px"><h1 style="font-size:2rem;line-height:1.25">おつかれさまでした</h1><div class="sub" style="margin-top:4px">' + esc(f.menuName) + ' ・ ' + f.count + '種目を記録しました</div></div>';
-    h += '<div class="card"><div style="display:flex;justify-content:space-between;align-items:center;gap:8px"><div><div class="cap">今週の実施</div><div class="n"><span style="font-size:2.25rem;font-weight:700">' + cnt + '</span><span style="font-size:1.125rem;font-weight:700">' + (goal ? ' / ' + goal + '日' : ' 日') + '</span></div></div>' + (goal && cnt >= goal ? '<div class="note" style="font-size:.9375rem">目標に届きました</div>' : '') + '</div>';
+    h += '<div style="padding:0 20px"><h1 style="font-size:2rem;line-height:1.25">おつかれさまでした</h1><div class="sub" style="margin-top:4px">' + (isToday ? '' : (fd.getMonth() + 1) + '/' + fd.getDate() + '（' + DOW[dowIdx(fd)] + '） ・ ') + esc(f.menuName) + ' ・ ' + f.count + '種目を記録しました</div></div>';
+    h += '<div class="card"><div style="display:flex;justify-content:space-between;align-items:center;gap:8px"><div><div class="cap">' + (isToday ? '今週の実施' : 'この週の実施') + '</div><div class="n"><span style="font-size:2.25rem;font-weight:700">' + cnt + '</span><span style="font-size:1.125rem;font-weight:700">' + (goal ? ' / ' + goal + '日' : ' 日') + '</span></div></div>' + (goal && cnt >= goal ? '<div class="note" style="font-size:.9375rem">目標に届きました</div>' : '') + '</div>';
     if (goal) { h += '<div class="segbar">'; for (var i = 0; i < goal; i++) h += '<i' + (i < cnt ? ' class="on"' : '') + '></i>'; h += '</div>'; }
     h += '</div>';
     f.pbs.forEach(function (p) { h += '<div class="pb">自己ベスト更新　' + esc(p.name) + ' ' + fmt(p.weight) + 'kg</div>'; });
@@ -279,6 +282,12 @@
     } else {
       h += '<div class="sub" style="margin-top:2px">' + (c.sel > todayK ? 'まだ先の日です' : '記録はありません') + '</div>';
     }
+    if (c.sel < todayK) { /* 過去の日は、メニューを選んで記録できる（今日は「今日」タブから） */
+      var dw = dowIdx(sd), ms = data.menus.slice().sort(function (a, b) { return (b.days.indexOf(dw) >= 0) - (a.days.indexOf(dw) >= 0); });
+      h += '<div class="cap" style="margin-top:14px">' + (sl && sl.type === 'done' ? 'もう1つ記録する' : 'この日を記録する') + '</div><div class="menus">' + ms.map(function (m) {
+        return '<button class="chip' + (m.days.indexOf(dw) >= 0 ? ' chg' : '') + '" data-act="recordPast" data-v="' + m.id + '" data-k="' + c.sel + '">' + esc(m.name) + '</button>';
+      }).join('') + '</div>';
+    }
     return h + '</div>' + tabs('cal');
   }
 
@@ -330,14 +339,13 @@
   }
 
   /* ---------- 操作 ---------- */
-  function startRecord() {
-    var menu = currentMenu();
+  function startRecord(menu, date) {
     if (!menu) return;
     ui.record = {
-      menuId: menu.id, menuName: menu.name, dirty: false,
+      date: date, menuId: menu.id, menuName: menu.name, dirty: false,
       planned: menu.exercises.map(function (ex) { return ex.name; }),
       items: menu.exercises.map(function (ex) {
-        var p = lastValues(ex.name) || { weight: ex.weight, reps: ex.reps, sets: ex.sets, useWeight: usesWeight(ex), kind: ex.kind, minutes: ex.minutes };
+        var p = lastValues(ex.name, date) || { weight: ex.weight, reps: ex.reps, sets: ex.sets, useWeight: usesWeight(ex), kind: ex.kind, minutes: ex.minutes };
         return { name: ex.name, weight: p.weight, reps: p.reps, sets: p.sets, useWeight: p.useWeight, kind: p.kind, minutes: p.minutes, prev: { weight: p.weight, reps: p.reps, sets: p.sets, useWeight: p.useWeight, minutes: p.minutes } };
       })
     };
@@ -345,9 +353,9 @@
     window.scrollTo(0, 0);
   }
   function finishRecord() {
-    var r = ui.record, k = dkey(new Date()), pbs = [];
+    var r = ui.record, k = r.date, pbs = [];
     r.items.forEach(function (it) {
-      var b = bestWeight(it.name);
+      var b = bestWeight(it.name, k);
       if (it.useWeight && b > 0 && it.weight > b) pbs.push({ name: it.name, weight: it.weight });
     });
     var log = getLog(k, true);
@@ -355,18 +363,19 @@
     var got = r.planned.filter(function (n) { return r.items.some(function (it) { return it.name === n; }); }).length;
     log.sessions.push({ menuId: r.menuId, menuName: r.menuName, planned: r.planned.length, got: got, items: r.items.map(function (it) { var o = { name: it.name, weight: it.weight, reps: it.reps, sets: it.sets, useWeight: !!it.useWeight }; if (isTime(it)) { o.kind = 'time'; o.minutes = it.minutes; } return o; }) });
     save();
-    ui.finish = { menuName: r.menuName, count: r.items.length, pbs: pbs, mood: log.mood || null, memo: log.memo || '' };
+    ui.finish = { date: k, menuName: r.menuName, count: r.items.length, pbs: pbs, mood: log.mood || null, memo: log.memo || '' };
     ui.record = null; ui.view = 'finish';
     window.scrollTo(0, 0);
   }
   function endFinish(saveMoodMemo) {
+    var past = ui.finish.date !== dkey(new Date());
     if (saveMoodMemo) {
-      var memoEl = document.getElementById('memo'), log = getLog(dkey(new Date()), true);
+      var memoEl = document.getElementById('memo'), log = getLog(ui.finish.date, true);
       log.mood = ui.finish.mood || null;
       log.memo = memoEl ? memoEl.value.trim().slice(0, 500) : log.memo;
       save();
     }
-    ui.finish = null; ui.view = 'home';
+    ui.finish = null; ui.view = past ? 'cal' : 'home'; /* 過去の日を記録したら、カレンダーにもどる */
     window.scrollTo(0, 0);
   }
 
@@ -471,7 +480,7 @@
 
   /* 記録中に種目を足す。前回の値があればそれを使い、なければ def から始める */
   function pushItem(name, def) {
-    var last = lastValues(name), p = last || def;
+    var last = lastValues(name, ui.record.date), p = last || def;
     ui.record.items.push({ name: name, weight: p.weight, reps: p.reps, sets: p.sets, useWeight: p.useWeight, kind: p.kind, minutes: p.minutes, prev: last ? { weight: p.weight, reps: p.reps, sets: p.sets, useWeight: p.useWeight, minutes: p.minutes } : null });
   }
 
@@ -490,7 +499,11 @@
     goalNone: function () { data.settings.weeklyGoal = null; save(); },
     goalSet: function () { data.settings.weeklyGoal = 3; save(); },
     pickMenu: function (v) { ui.pickedMenu = v; },
-    startRecord: startRecord,
+    startRecord: function () { startRecord(currentMenu(), dkey(new Date())); },
+    recordPast: function (v, el) {
+      var m = data.menus.filter(function (x) { return x.id === v; })[0], k = el.dataset.k;
+      if (m && k < dkey(new Date())) startRecord(m, k); /* 今日と未来は対象外 */
+    },
     rest: function () { var l = getLog(dkey(new Date()), true); l.type = 'rest'; save(); },
     undoRest: function () { var l = data.logs[dkey(new Date())]; if (l) { l.type = null; save(); } },
     mood: function (v) {
@@ -500,7 +513,8 @@
     },
     recordBack: function () {
       if (ui.record.items.some(function (it) { return it.prev && (it.prev.weight !== it.weight || it.prev.reps !== it.reps || it.prev.sets !== it.sets || it.prev.useWeight !== it.useWeight || it.prev.minutes !== it.minutes); }) && !window.confirm('記録はまだ保存されていません。もどりますか？')) return;
-      ui.record = null; ui.view = 'home';
+      ui.view = ui.record.date === dkey(new Date()) ? 'home' : 'cal';
+      ui.record = null;
     },
     chip: function (v, el) { var i = +el.dataset.i, f = el.dataset.f; ui.sheet = { i: i, f: f, value: ui.record.items[i][f] }; },
     sheetBg: function () { ui.sheet = null; },
