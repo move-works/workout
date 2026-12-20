@@ -10,7 +10,8 @@
   var FIELDS = {
     weight: { label: '重さ', unit: 'kg', quick: [-5, -2.5, 2.5, 5], max: 500 },
     reps: { label: '回数', unit: '回', quick: [-2, -1, 1, 2], max: 200 },
-    sets: { label: 'セット数', unit: 'セット', quick: [-1, 1], max: 30 }
+    sets: { label: 'セット数', unit: 'セット', quick: [-1, 1], max: 30 },
+    minutes: { label: '時間', unit: '分', quick: [-5, -1, 1, 5], max: 600 }
   };
   var ICONS = {
     today: '<svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M8 12.5l2.7 2.7L16 9.5"/></svg>',
@@ -81,8 +82,9 @@
   function fmt(n) { return String(Math.round(n * 100) / 100); }
   function clamp(v, lo, hi) { return Math.min(hi, Math.max(lo, v)); }
   /* 重さを使う種目か。記録に印がなければ、重さが0より大きいかで決める */
-  function usesWeight(it) { return typeof it.useWeight === 'boolean' ? it.useWeight : it.weight > 0; }
-  function summary(it) { return (usesWeight(it) ? fmt(it.weight) + 'kg × ' : '') + it.reps + '回 × ' + it.sets + 'セット'; }
+  function isTime(it) { return it.kind === 'time'; } /* 時間の種目（ランニングなど）: 時間 × 回数 */
+  function usesWeight(it) { if (isTime(it)) return false; return typeof it.useWeight === 'boolean' ? it.useWeight : it.weight > 0; }
+  function summary(it) { if (isTime(it)) return fmt(it.minutes) + '分 × ' + it.reps + '回'; return (usesWeight(it) ? fmt(it.weight) + 'kg × ' : '') + it.reps + '回 × ' + it.sets + 'セット'; }
   function face(l, size) {
     return '<svg viewBox="0 0 32 32" width="' + size + '" height="' + size + '" role="img" aria-label="' + MOODS[l] + '"><circle cx="16" cy="16" r="14" fill="none" stroke="currentColor" stroke-width="2"/><circle cx="11" cy="13" r="1.7" fill="currentColor"/><circle cx="21" cy="13" r="1.7" fill="currentColor"/><path d="' + MOUTH[l] + '" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg>';
   }
@@ -99,7 +101,7 @@
       var ss = data.logs[keys[i]].sessions || [];
       for (j = ss.length - 1; j >= 0; j--) {
         for (k = 0; k < ss[j].items.length; k++) {
-          if (ss[j].items[k].name === name) { var it = ss[j].items[k]; return { weight: it.weight, reps: it.reps, sets: it.sets, useWeight: usesWeight(it) }; }
+          if (ss[j].items[k].name === name) { var it = ss[j].items[k]; return { weight: it.weight, reps: it.reps, sets: it.sets, useWeight: usesWeight(it), kind: it.kind, minutes: it.minutes }; }
         }
       }
     }
@@ -195,7 +197,7 @@
   }
 
   function chipHtml(i, f, ex) {
-    var v = ex[f], txt = f === 'weight' ? fmt(v) + 'kg' : f === 'reps' ? v + '回' : v + 'セット';
+    var v = ex[f], txt = f === 'weight' ? fmt(v) + 'kg' : f === 'reps' ? v + '回' : f === 'minutes' ? fmt(v) + '分' : v + 'セット';
     var chg = ex.prev && ex.prev[f] !== v;
     return '<button class="chip n' + (chg ? ' chg' : '') + '" data-act="chip" data-i="' + i + '" data-f="' + f + '" aria-label="' + FIELDS[f].label + ' ' + txt + '。タップして変更">' + txt + '</button>';
   }
@@ -207,11 +209,12 @@
       var note = '';
       if (ex.prev) {
         if (ex.useWeight && ex.prev.weight !== ex.weight) note = '前回 ' + fmt(ex.prev.weight) + 'kg から変更';
-        else if (ex.prev.reps !== ex.reps || ex.prev.sets !== ex.sets) note = '前回から変更あり';
+        else if (ex.prev.reps !== ex.reps || ex.prev.sets !== ex.sets || ex.prev.minutes !== ex.minutes) note = '前回から変更あり';
       }
-      h += '<div class="excard"><div class="exhead"><div><b>' + esc(ex.name) + '</b>' + (note ? '<div class="note">' + note + '</div>' : '') + '</div><button class="x" data-act="removeEx" data-i="' + i + '" aria-label="' + esc(ex.name) + 'をはずす">×</button></div><div class="chips">' + (ex.useWeight ? chipHtml(i, 'weight', ex) : '') + chipHtml(i, 'reps', ex) + chipHtml(i, 'sets', ex) + '</div><div style="margin-top:6px"><button class="link" data-act="toggleWeight" data-i="' + i + '">' + (ex.useWeight ? '重さを使わない' : '重さも記録する') + '</button></div></div>';
+      h += '<div class="excard"><div class="exhead"><div><b>' + esc(ex.name) + '</b>' + (note ? '<div class="note">' + note + '</div>' : '') + '</div><button class="x" data-act="removeEx" data-i="' + i + '" aria-label="' + esc(ex.name) + 'をはずす">×</button></div><div class="chips">' + (isTime(ex) ? chipHtml(i, 'minutes', ex) + chipHtml(i, 'reps', ex) + '</div></div>' : (ex.useWeight ? chipHtml(i, 'weight', ex) : '') + chipHtml(i, 'reps', ex) + chipHtml(i, 'sets', ex) + '</div><div style="margin-top:6px"><button class="link" data-act="toggleWeight" data-i="' + i + '">' + (ex.useWeight ? '重さを使わない' : '重さも記録する') + '</button></div></div>');
     });
     h += '<button class="add" data-act="addEx">＋ 種目を追加</button>';
+    h += '<button class="add" data-act="addRun">＋ ランニングを追加</button>';
     h += '<div class="bar"><button class="btn p big" data-act="finishRecord"' + (r.items.length ? '' : ' disabled style="opacity:.5"') + '>記録を完了する</button></div>';
     return h;
   }
@@ -334,8 +337,8 @@
       menuId: menu.id, menuName: menu.name, dirty: false,
       planned: menu.exercises.map(function (ex) { return ex.name; }),
       items: menu.exercises.map(function (ex) {
-        var p = lastValues(ex.name) || { weight: ex.weight, reps: ex.reps, sets: ex.sets, useWeight: usesWeight(ex) };
-        return { name: ex.name, weight: p.weight, reps: p.reps, sets: p.sets, useWeight: p.useWeight, prev: { weight: p.weight, reps: p.reps, sets: p.sets, useWeight: p.useWeight } };
+        var p = lastValues(ex.name) || { weight: ex.weight, reps: ex.reps, sets: ex.sets, useWeight: usesWeight(ex), kind: ex.kind, minutes: ex.minutes };
+        return { name: ex.name, weight: p.weight, reps: p.reps, sets: p.sets, useWeight: p.useWeight, kind: p.kind, minutes: p.minutes, prev: { weight: p.weight, reps: p.reps, sets: p.sets, useWeight: p.useWeight, minutes: p.minutes } };
       })
     };
     ui.view = 'record';
@@ -350,7 +353,7 @@
     var log = getLog(k, true);
     log.type = 'done';
     var got = r.planned.filter(function (n) { return r.items.some(function (it) { return it.name === n; }); }).length;
-    log.sessions.push({ menuId: r.menuId, menuName: r.menuName, planned: r.planned.length, got: got, items: r.items.map(function (it) { return { name: it.name, weight: it.weight, reps: it.reps, sets: it.sets, useWeight: !!it.useWeight }; }) });
+    log.sessions.push({ menuId: r.menuId, menuName: r.menuName, planned: r.planned.length, got: got, items: r.items.map(function (it) { var o = { name: it.name, weight: it.weight, reps: it.reps, sets: it.sets, useWeight: !!it.useWeight }; if (isTime(it)) { o.kind = 'time'; o.minutes = it.minutes; } return o; }) });
     save();
     ui.finish = { menuName: r.menuName, count: r.items.length, pbs: pbs, mood: log.mood || null, memo: log.memo || '' };
     ui.record = null; ui.view = 'finish';
@@ -375,6 +378,7 @@
       it = it || {};
       var o = { name: str(it.name, 30), weight: num(it.weight, 0, 500, 0), reps: num(it.reps, 0, 200, 0), sets: num(it.sets, 0, 30, 0) };
       if (typeof it.useWeight === 'boolean') o.useWeight = it.useWeight;
+      if (it.kind === 'time') { o.kind = 'time'; o.minutes = num(it.minutes, 0, 600, 0); }
       return o;
     }).filter(function (it) { return it.name; });
   }
@@ -465,6 +469,12 @@
     rd.readAsText(f);
   });
 
+  /* 記録中に種目を足す。前回の値があればそれを使い、なければ def から始める */
+  function pushItem(name, def) {
+    var last = lastValues(name), p = last || def;
+    ui.record.items.push({ name: name, weight: p.weight, reps: p.reps, sets: p.sets, useWeight: p.useWeight, kind: p.kind, minutes: p.minutes, prev: last ? { weight: p.weight, reps: p.reps, sets: p.sets, useWeight: p.useWeight, minutes: p.minutes } : null });
+  }
+
   var acts = {
     export: exportBackup,
     importPick: function () { importInput.click(); },
@@ -489,7 +499,7 @@
       var l = getLog(dkey(new Date()), true); l.mood = l.mood === n ? null : n; save();
     },
     recordBack: function () {
-      if (ui.record.items.some(function (it) { return it.prev && (it.prev.weight !== it.weight || it.prev.reps !== it.reps || it.prev.sets !== it.sets || it.prev.useWeight !== it.useWeight); }) && !window.confirm('記録はまだ保存されていません。もどりますか？')) return;
+      if (ui.record.items.some(function (it) { return it.prev && (it.prev.weight !== it.weight || it.prev.reps !== it.reps || it.prev.sets !== it.sets || it.prev.useWeight !== it.useWeight || it.prev.minutes !== it.minutes); }) && !window.confirm('記録はまだ保存されていません。もどりますか？')) return;
       ui.record = null; ui.view = 'home';
     },
     chip: function (v, el) { var i = +el.dataset.i, f = el.dataset.f; ui.sheet = { i: i, f: f, value: ui.record.items[i][f] }; },
@@ -506,9 +516,9 @@
       var name = window.prompt('種目の名前を入れてください');
       if (!name || !name.trim()) return;
       name = name.trim().slice(0, 30);
-      var p = lastValues(name) || { weight: 0, reps: 10, sets: 3, useWeight: false };
-      ui.record.items.push({ name: name, weight: p.weight, reps: p.reps, sets: p.sets, useWeight: p.useWeight, prev: lastValues(name) ? { weight: p.weight, reps: p.reps, sets: p.sets, useWeight: p.useWeight } : null });
+      pushItem(name, { weight: 0, reps: 10, sets: 3, useWeight: false });
     },
+    addRun: function () { pushItem('ランニング', { weight: 0, reps: 5, sets: 1, useWeight: false, kind: 'time', minutes: 1 }); },
     toggleWeight: function (v, el) { var it = ui.record.items[+el.dataset.i]; it.useWeight = !it.useWeight; },
     finishRecord: finishRecord,
     finishClose: function () { endFinish(true); },
