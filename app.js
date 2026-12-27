@@ -129,7 +129,8 @@
   }
 
   /* ---------- 画面の状態 ---------- */
-  var ui = { view: 'home', pickedMenu: null, draft: null, record: null, sheet: null, finish: null, settings: false, cal: null, msg: '' };
+  function newGraph() { return { name: null, metric: null, range: 'm3', table: false, sel: null }; }
+  var ui = { view: 'home', pickedMenu: null, draft: null, graph: newGraph(), record: null, sheet: null, finish: null, settings: false, cal: null, msg: '' };
 
   function todayMenus() {
     var di = dowIdx(new Date());
@@ -309,6 +310,137 @@
     return h + '</div>' + tabs('cal');
   }
 
+  /* ---------- グラフ（種目の伸び） ---------- */
+  var METRIC = { weight: { label: '重さ', unit: 'kg' }, reps: { label: '回数', unit: '回' }, minutes: { label: '時間', unit: '分' } };
+  var RANGES = [['m1', '1か月', 30], ['m3', '3か月', 90], ['all', 'すべて', 0]];
+  function fdate(k) { var d = parseKey(k); return (d.getMonth() + 1) + '/' + d.getDate() + '（' + DOW[dowIdx(d)] + '）'; }
+  function fmtVal(m, v) { return fmt(v) + METRIC[m].unit; }
+  /* その種目で見られる指標（時間・重さは、使った記録があるときだけ） */
+  function metricsOf(name) {
+    var w = false, t = false, m = [];
+    Object.keys(data.logs).forEach(function (k) {
+      (data.logs[k].sessions || []).forEach(function (s) {
+        s.items.forEach(function (it) { if (it.name === name) { if (isTime(it)) t = true; else if (usesWeight(it)) w = true; } });
+      });
+    });
+    if (t) m.push('minutes');
+    if (w) m.push('weight');
+    m.push('reps');
+    return m;
+  }
+  /* 種目の値を日付順に取り出す。同じ日に複数あれば、その日の最大 */
+  function seriesOf(name, metric) {
+    var days = {};
+    Object.keys(data.logs).sort().forEach(function (k) {
+      (data.logs[k].sessions || []).forEach(function (s) {
+        s.items.forEach(function (it) {
+          if (it.name !== name) return;
+          var v;
+          if (metric === 'weight') { if (!usesWeight(it)) return; v = it.weight; }
+          else if (metric === 'minutes') { if (!isTime(it)) return; v = it.minutes; }
+          else v = it.reps;
+          if (days[k] === undefined || v > days[k]) days[k] = v;
+        });
+      });
+    });
+    return Object.keys(days).sort().map(function (k) { return { k: k, v: days[k] }; });
+  }
+  /* 記録のある種目を、最後に記録した順に */
+  function exerciseNames() {
+    var seen = Object.create(null), out = [];
+    Object.keys(data.logs).sort().reverse().forEach(function (k) {
+      (data.logs[k].sessions || []).slice().reverse().forEach(function (s) {
+        s.items.forEach(function (it) { if (!seen[it.name]) { seen[it.name] = true; out.push(it.name); } });
+      });
+    });
+    return out;
+  }
+  function diffText(m, pts) {
+    if (pts.length < 2) return '記録 1回';
+    var d = Math.round((pts[pts.length - 1].v - pts[pts.length - 2].v) * 100) / 100;
+    return d === 0 ? '前回と同じ' : '前回比 ' + (d > 0 ? '+' : '−') + fmt(Math.abs(d)) + METRIC[m].unit;
+  }
+  function sparkSvg(pts) {
+    var p = pts.slice(-8);
+    if (p.length < 2) return '<span class="spk"></span>';
+    var vs = p.map(function (x) { return x.v; }), lo = Math.min.apply(null, vs), hi = Math.max.apply(null, vs), d = '', x = 0, y = 0, i;
+    for (i = 0; i < p.length; i++) {
+      x = 6 + 76 * i / (p.length - 1);
+      y = hi === lo ? 16 : 26 - 20 * (p[i].v - lo) / (hi - lo);
+      d += (i ? 'L' : 'M') + x.toFixed(1) + ' ' + y.toFixed(1);
+    }
+    return '<svg class="spk" viewBox="0 0 88 32" aria-hidden="true"><path d="' + d + '"/><circle cx="' + x.toFixed(1) + '" cy="' + y.toFixed(1) + '" r="4"/></svg>';
+  }
+  function niceTicks(lo, hi) {
+    var lo0 = lo;
+    if (hi === lo) { lo -= 1; hi += 1; }
+    var raw = (hi - lo) / 3, pow = Math.pow(10, Math.floor(Math.log(raw) / Math.LN10)), f = raw / pow;
+    var step = (f <= 1 ? 1 : f <= 2 ? 2 : f <= 2.5 ? 2.5 : f <= 5 ? 5 : 10) * pow;
+    var start = Math.floor(lo / step) * step, end = Math.ceil(hi / step) * step, t = [], i;
+    if (lo0 >= 0 && start < 0) start = 0;
+    for (i = 0; start + i * step <= end + 1e-9 && i < 10; i++) t.push(Math.round((start + i * step) * 100) / 100);
+    return t;
+  }
+  function lineChartSvg(pts, m, sel) {
+    var W = 340, H = 220, L = 44, R = 22, T = 28, B = 34, pw = W - L - R, ph = H - T - B;
+    var ticks = niceTicks(Math.min.apply(null, pts.map(function (p) { return p.v; })), Math.max.apply(null, pts.map(function (p) { return p.v; })));
+    var lo = ticks[0], hi = ticks[ticks.length - 1];
+    var t0 = parseKey(pts[0].k).getTime(), t1 = parseKey(pts[pts.length - 1].k).getTime();
+    function X(p) { return t1 === t0 ? L + pw / 2 : L + pw * (parseKey(p.k).getTime() - t0) / (t1 - t0); }
+    function Y(v) { return T + ph - ph * (v - lo) / (hi - lo); }
+    var last = pts[pts.length - 1];
+    var s = '<svg class="gchart" viewBox="0 0 ' + W + ' ' + H + '" role="img" aria-label="' + esc(METRIC[m].label) + 'の推移の折れ線グラフ。最新は' + esc(fmtVal(m, last.v)) + '。下に一覧表もあります">';
+    ticks.forEach(function (t) {
+      s += '<line class="grid" x1="' + L + '" x2="' + (W - R) + '" y1="' + Y(t).toFixed(1) + '" y2="' + Y(t).toFixed(1) + '"/><text class="n" x="' + (L - 8) + '" y="' + (Y(t) + 4).toFixed(1) + '" text-anchor="end">' + fmt(t) + '</text>';
+    });
+    if (pts.length > 1) s += '<path class="ln" d="' + pts.map(function (p, i) { return (i ? 'L' : 'M') + X(p).toFixed(1) + ' ' + Y(p.v).toFixed(1); }).join('') + '"/>';
+    if (sel !== null && pts[sel]) s += '<circle class="selring" cx="' + X(pts[sel]).toFixed(1) + '" cy="' + Y(pts[sel].v).toFixed(1) + '" r="10"/>';
+    pts.forEach(function (p) { s += '<circle class="pt" cx="' + X(p).toFixed(1) + '" cy="' + Y(p.v).toFixed(1) + '" r="5"/>'; });
+    s += '<text class="lbl n" x="' + X(last).toFixed(1) + '" y="' + (Y(last.v) - 12).toFixed(1) + '" text-anchor="' + (X(last) > W - 56 ? 'end' : 'middle') + '">' + esc(fmtVal(m, last.v)) + '</text>';
+    s += '<text x="' + (pts.length > 1 ? L : L + pw / 2) + '" y="' + (H - 10) + '" text-anchor="' + (pts.length > 1 ? 'start' : 'middle') + '">' + esc((parseKey(pts[0].k).getMonth() + 1) + '/' + parseKey(pts[0].k).getDate()) + '</text>';
+    if (pts.length > 1) s += '<text x="' + (W - R) + '" y="' + (H - 10) + '" text-anchor="end">' + esc((parseKey(last.k).getMonth() + 1) + '/' + parseKey(last.k).getDate()) + '</text>';
+    pts.forEach(function (p, i) {
+      s += '<circle class="hit" cx="' + X(p).toFixed(1) + '" cy="' + Y(p.v).toFixed(1) + '" r="22" data-act="graphPoint" data-v="' + i + '" role="button" tabindex="0" aria-label="' + esc(fdate(p.k) + ' ' + fmtVal(m, p.v)) + '"/>';
+    });
+    return s + '</svg>';
+  }
+  function viewGraph() {
+    var names = exerciseNames(), h = topbar('グラフ', '伸びを見る') + warnBar();
+    if (!names.length) {
+      return h + '<div class="card"><div style="font-size:1.125rem;font-weight:700">まだ記録がありません</div><div class="sub" style="margin-top:6px">記録すると、種目ごとの推移がここに出ます。</div></div>' + tabs('graph');
+    }
+    h += '<div class="card" style="padding:6px 20px">';
+    names.forEach(function (name) {
+      var m = metricsOf(name)[0], pts = seriesOf(name, m), last = pts[pts.length - 1];
+      h += '<button class="grow" data-act="graphOpen" data-n="' + esc(name) + '"><div class="nm"><b>' + esc(name) + '</b><div class="sub n" style="font-size:.875rem">' + diffText(m, pts) + '</div></div>' + sparkSvg(pts) + '<div class="val n">' + esc(fmtVal(m, last.v)) + '</div></button>';
+    });
+    return h + '</div><div class="sub center" style="margin-top:12px;font-size:.875rem">種目をタップすると、推移が見られます</div>' + tabs('graph');
+  }
+  function viewGraphDetail() {
+    var g = ui.graph, name = g.name, ms = metricsOf(name);
+    if (ms.indexOf(g.metric) < 0) g.metric = ms[0];
+    var m = g.metric, all = seriesOf(name, m), r = RANGES.filter(function (x) { return x[0] === g.range; })[0] || RANGES[1], pts = all;
+    if (r[2]) { var from = dkey(addDays(new Date(), -r[2])); pts = all.filter(function (p) { return p.k >= from; }); }
+    var h = topBack(esc(name), '推移', 'graphBack');
+    if (ms.length > 1) h += '<div style="padding:12px 20px 0"><div class="seg">' + ms.map(function (x) { return '<button data-act="graphMetric" data-v="' + x + '" class="' + (x === m ? 'on' : '') + '">' + METRIC[x].label + '</button>'; }).join('') + '</div></div>';
+    h += '<div style="padding:' + (ms.length > 1 ? '8' : '12') + 'px 20px 0"><div class="seg">' + RANGES.map(function (x) { return '<button data-act="graphRange" data-v="' + x[0] + '" class="' + (x[0] === r[0] ? 'on' : '') + '">' + x[1] + '</button>'; }).join('') + '</div></div>';
+    h += '<div class="card" style="padding:14px 12px">';
+    if (!pts.length) {
+      h += '<div class="sub" style="padding:8px">この期間の記録はありません</div></div>';
+    } else {
+      var si = g.sel !== null && g.sel < pts.length ? g.sel : null, cur = pts[si === null ? pts.length - 1 : si];
+      h += '<div style="padding:0 8px 6px"><div class="cap">' + (si === null ? '最新' : '選んだ日') + '</div><div class="n" style="font-size:1.25rem;font-weight:700">' + esc(fdate(cur.k)) + '　' + esc(fmtVal(m, cur.v)) + '</div></div>';
+      h += lineChartSvg(pts, m, si);
+      if (pts.length === 1) h += '<div class="sub" style="padding:0 8px;font-size:.875rem">記録が1回です。続けると、推移が見えます</div>';
+      h += '</div>';
+      h += '<div class="center" style="margin-top:6px"><button class="link" data-act="graphTable">' + (g.table ? '表をとじる' : '一覧で見る') + '</button></div>';
+      if (g.table) {
+        h += '<div class="card" style="padding:6px 20px"><div class="list">' + pts.slice().reverse().map(function (p) { return '<div><span class="n">' + esc(fdate(p.k)) + '</span><b class="n">' + esc(fmtVal(m, p.v)) + '</b></div>'; }).join('') + '</div></div>';
+      }
+    }
+    return h + tabs('graph');
+  }
+
   function viewPlaceholder(tab, title, sub) {
     return topbar(title, sub) + '<div class="card"><div style="font-size:1.125rem;font-weight:700">この画面は、まだ作っていません</div><div class="sub" style="margin-top:6px">今回の試作は「今日 → 記録 → 完了 → カレンダー」の流れまでです。</div></div>' + tabs(tab);
   }
@@ -348,7 +480,7 @@
     if (ui.view === 'record') body = viewRecord();
     else if (ui.view === 'finish') body = viewFinish();
     else if (ui.view === 'cal') body = viewCal();
-    else if (ui.view === 'graph') body = viewPlaceholder('graph', 'グラフ', '伸びを見る');
+    else if (ui.view === 'graph') body = ui.graph.name ? viewGraphDetail() : viewGraph();
     else if (ui.view === 'menu') body = viewPlaceholder('menu', 'メニュー', 'メニューをつくる');
     else body = viewHome();
     app.innerHTML = body + sheetHtml();
@@ -530,6 +662,7 @@
     tab: function (v) {
       ui.view = v;
       if (v === 'cal') ui.cal = null;
+      if (v === 'graph') ui.graph = newGraph();
       window.scrollTo(0, 0);
     },
     settings: function () { ui.settings = true; ui.msg = ''; },
@@ -564,6 +697,12 @@
       var k = el.dataset.k, l = data.logs[k];
       if (l && l.type === 'rest') { l.type = null; dropIfEmpty(k); save(); }
     },
+    graphOpen: function (v, el) { ui.graph = newGraph(); ui.graph.name = el.dataset.n; window.scrollTo(0, 0); },
+    graphBack: function () { ui.graph = newGraph(); window.scrollTo(0, 0); },
+    graphMetric: function (v) { ui.graph.metric = v; ui.graph.sel = null; },
+    graphRange: function (v) { ui.graph.range = v; ui.graph.sel = null; },
+    graphTable: function () { ui.graph.table = !ui.graph.table; },
+    graphPoint: function (v) { var i = parseInt(v, 10); ui.graph.sel = ui.graph.sel === i ? null : i; },
     sauna: function () { var l = getLog(dkey(new Date()), true); l.sauna = !l.sauna; save(); },
     pickMenu: function (v) { ui.pickedMenu = v; ui.draft = null; }, /* 選び直すと、保存済みのメニューからコピーし直す */
     blankMenu: function () { ui.draft = { id: null, name: 'その日のメニュー', exercises: [] }; },

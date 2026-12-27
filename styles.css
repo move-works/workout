@@ -122,3 +122,21 @@ h1,h2,p{margin:0}
 .list>div{display:flex;justify-content:space-between;align-items:center;min-height:44px;gap:8px}
 .list>div+div{border-top:1px solid var(--line)}
 .list b{font-size:1.0625rem}
+
+/* graph */
+.grow{display:flex;align-items:center;gap:10px;width:100%;min-height:68px;padding:8px 0;border:0;background:transparent;text-align:left;color:var(--ink)}
+.grow + .grow{border-top:1px solid var(--line)}
+.grow .nm{flex:1;min-width:0}
+.grow .nm b{display:block;font-size:1.0625rem}
+.grow .val{font-size:1.125rem;font-weight:700;min-width:3.5em;text-align:right}
+.spk{width:88px;height:32px;flex:none}
+.spk path{fill:none;stroke:var(--g);stroke-width:2;stroke-linecap:round;stroke-linejoin:round}
+.spk circle{fill:var(--g)}
+.gchart{width:100%;height:auto;display:block}
+.gchart .grid{stroke:var(--line);stroke-width:1}
+.gchart text{font-size:13px;fill:var(--sub)}
+.gchart .lbl{font-size:14px;font-weight:700;fill:var(--ink)}
+.gchart .ln{fill:none;stroke:var(--g);stroke-width:2;stroke-linecap:round;stroke-linejoin:round}
+.gchart .pt{fill:var(--g);stroke:#fff;stroke-width:2}
+.gchart .selring{fill:none;stroke:var(--g);stroke-width:2}
+.gchart .hit{fill:transparent;cursor:pointer}
