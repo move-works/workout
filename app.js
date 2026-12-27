@@ -130,7 +130,10 @@
 
   /* ---------- 画面の状態 ---------- */
   function newGraph() { return { tab: 'ex', name: null, metric: null, range: 'm3', table: false, sel: null }; }
-  var ui = { view: 'home', pickedMenu: null, draft: null, graph: newGraph(), record: null, sheet: null, finish: null, settings: false, cal: null, msg: '' };
+  var ui = { view: 'home', pickedMenu: null, draft: null, menuEdit: null, graph: newGraph(), record: null, sheet: null, finish: null, settings: false, cal: null, msg: '' };
+
+  /* いま直している種目の一覧（記録画面なら記録、メニュー編集ならメニュー） */
+  function curItems() { return ui.menuEdit ? ui.menuEdit.exercises : ui.record.items; }
 
   function todayMenus() {
     var di = dowIdx(new Date());
@@ -508,10 +511,6 @@
     return h + tabs('graph');
   }
 
-  function viewPlaceholder(tab, title, sub) {
-    return topbar(title, sub) + '<div class="card"><div style="font-size:1.125rem;font-weight:700">この画面は、まだ作っていません</div><div class="sub" style="margin-top:6px">今回の試作は「今日 → 記録 → 完了 → カレンダー」の流れまでです。</div></div>' + tabs(tab);
-  }
-
   function sheetHtml() {
     if (ui.settings) {
       var s = data.settings, g = s.weeklyGoal;
@@ -530,16 +529,71 @@
         '</div></div>';
     }
     if (ui.sheet) {
-      var sh = ui.sheet, F = FIELDS[sh.f], ex = ui.record.items[sh.i];
+      var sh = ui.sheet, F = FIELDS[sh.f], ex = curItems()[sh.i];
       return '<div class="scrim" data-act="sheetBg"><div class="sheet" role="dialog" aria-label="' + esc(ex.name) + ' ' + F.label + '" data-stop="1"><div class="grab"></div>' +
         '<div style="display:flex;justify-content:space-between;align-items:center"><div class="cap" style="font-size:.9375rem">' + esc(ex.name) + ' ・ ' + F.label + '</div><button class="link" data-act="sheetReset">元にもどす</button></div>' +
         '<div class="val n"><b>' + fmt(sh.value) + '</b><span> ' + F.unit + '</span></div>' +
-        '<div class="center sub" style="font-size:.875rem">前回 ' + (ex.prev ? fmt(ex.prev[sh.f]) + F.unit : 'なし') + '</div>' +
+        '<div class="center sub" style="font-size:.875rem">' + (ui.menuEdit ? '元の値 ' : '前回 ') + (ex.prev ? fmt(ex.prev[sh.f]) + F.unit : 'なし') + '</div>' +
         '<div class="quick n">' + F.quick.map(function (q) { return '<button class="' + (q > 0 ? 'pl' : '') + '" data-act="quick" data-v="' + q + '">' + (q > 0 ? '+' : '−') + fmt(Math.abs(q)) + '</button>'; }).join('') + '</div>' +
         '<input id="direct" class="direct n" type="number" inputmode="decimal" min="0" max="' + F.max + '" step="any" placeholder="数字をじかに入力する" aria-label="数字をじかに入力する">' +
         '<button class="btn p big" style="margin-top:14px" data-act="sheetOk">決定</button></div></div>';
     }
     return '';
+  }
+
+  /* ---------- メニュー（保存・編集） ---------- */
+  var CANDIDATES = ['ベンチプレス', 'スクワット', 'デッドリフト', 'ラットプルダウン', 'ショルダープレス', 'レッグプレス', 'ダンベルカール', '腹筋', '背筋', 'プランク'];
+  function exSave(ex) { /* 保存する形（編集用の印を除く） */
+    var o = { name: ex.name, weight: ex.weight, reps: ex.reps, sets: ex.sets, useWeight: !!ex.useWeight };
+    if (isTime(ex)) { o.kind = 'time'; o.minutes = ex.minutes; }
+    return o;
+  }
+  function menuSnap(m) { return JSON.stringify({ n: m.name.trim(), d: m.days.slice().sort(), e: m.exercises.map(exSave) }); }
+  function menuDirty() { return ui.menuEdit.orig !== menuSnap(ui.menuEdit); }
+  function menuAddItem(name, def) {
+    var last = lastValues(name), p = last || def;
+    ui.menuEdit.exercises.push({ name: name, weight: p.weight, reps: p.reps, sets: p.sets, useWeight: p.useWeight, kind: p.kind, minutes: p.minutes, prev: null });
+  }
+  function viewMenu() {
+    var di = dowIdx(new Date()), h = topbar('メニュー', 'メニューをつくる') + warnBar();
+    h += '<div class="card" style="padding:6px 20px"><div class="cap" style="padding:10px 0 2px">曜日ごとの割り当て</div><div class="list">' + DOW.map(function (d, i) {
+      var ms = data.menus.filter(function (m) { return m.days.indexOf(i) >= 0; }).map(function (m) { return esc(m.name); }).join('、');
+      return '<div><b' + (i === di ? ' style="color:var(--g)"' : '') + '>' + d + (i === di ? '（今日）' : '') + '</b><span' + (ms ? '' : ' class="sub"') + '>' + (ms || '—') + '</span></div>';
+    }).join('') + '</div></div>';
+    h += '<button class="add" style="margin-top:16px" data-act="menuNew">＋ メニューをつくる</button>';
+    data.menus.forEach(function (m) {
+      var days = m.days.slice().sort().map(function (d) { return DOW[d]; }).join('・');
+      h += '<div class="card"><div style="display:flex;justify-content:space-between;align-items:center;gap:8px"><div style="min-width:0"><div style="font-size:1.125rem;font-weight:700">' + esc(m.name) + '</div><div class="sub">' + (days || '曜日は決めていません') + '</div></div><button class="chip" data-act="menuEdit" data-id="' + esc(m.id) + '" aria-label="' + esc(m.name) + 'を編集する">編集</button></div>';
+      h += '<div class="list" style="margin-top:6px">' + m.exercises.map(function (ex) { return '<div><b>' + esc(ex.name) + '</b><span class="n sub" style="font-size:.875rem;white-space:nowrap">' + summary(ex) + '</span></div>'; }).join('') + '</div></div>';
+    });
+    return h + tabs('menu');
+  }
+  function viewMenuEdit() {
+    var m = ui.menuEdit, ok = m.name.trim() && m.exercises.length;
+    var h = topBack(m.id ? 'メニューを直す' : 'メニューをつくる', m.exercises.length + '種目', 'menuBack');
+    h += '<div class="card" style="margin-top:12px"><label class="cap" for="mename">メニューの名前</label><input id="mename" class="direct" style="margin-top:6px;text-align:left" type="text" maxlength="30" value="' + esc(m.name) + '" placeholder="例：上半身">';
+    h += '<div class="cap" style="margin-top:14px">曜日（いくつでも選べます）</div><div class="days" style="margin-top:6px">' + DOW.map(function (d, i) {
+      var on = m.days.indexOf(i) >= 0;
+      return '<button class="chip' + (on ? ' chg' : '') + '" data-act="meDay" data-v="' + i + '" aria-pressed="' + on + '">' + d + '</button>';
+    }).join('') + '</div></div>';
+    h += '<div class="cap" style="margin:18px 20px 8px">種目（数字は、記録のときの最初の値になります）</div>';
+    m.exercises.forEach(function (ex, i) {
+      h += '<div class="excard"><div class="exhead"><div><b>' + esc(ex.name) + '</b></div><div class="mvs">' +
+        '<button class="x" data-act="meMove" data-i="' + i + '" data-v="-1" aria-label="' + esc(ex.name) + 'を上へ"' + (i === 0 ? ' disabled style="opacity:.3"' : '') + '>↑</button>' +
+        '<button class="x" data-act="meMove" data-i="' + i + '" data-v="1" aria-label="' + esc(ex.name) + 'を下へ"' + (i === m.exercises.length - 1 ? ' disabled style="opacity:.3"' : '') + '>↓</button>' +
+        '<button class="x" data-act="meRemove" data-i="' + i + '" aria-label="' + esc(ex.name) + 'をはずす">×</button></div></div><div class="chips">' +
+        (isTime(ex) ? chipHtml(i, 'minutes', ex) + chipHtml(i, 'reps', ex) + '</div></div>' : (ex.useWeight ? chipHtml(i, 'weight', ex) : '') + chipHtml(i, 'reps', ex) + chipHtml(i, 'sets', ex) + '</div><div style="margin-top:6px"><button class="link" data-act="toggleWeight" data-i="' + i + '">' + (ex.useWeight ? '重さを使わない' : '重さも記録する') + '</button></div></div>');
+    });
+    if (!m.exercises.length) h += '<div class="sub" style="margin:0 20px 12px">種目がありません。下の候補から追加してください</div>';
+    h += '<div class="card" style="margin-top:4px"><div class="cap">種目を追加する</div><div class="menus">' +
+      CANDIDATES.map(function (n) { return '<button class="chip" data-act="meAddCand" data-n="' + esc(n) + '">' + esc(n) + '</button>'; }).join('') +
+      '<button class="chip" data-act="meAddRun">ランニング</button><button class="chip" data-act="meAddFree">その他（名前を入れる）</button></div></div>';
+    if (m.id) {
+      h += data.menus.length > 1
+        ? '<div class="center" style="margin-top:10px"><button class="link red" data-act="menuDelete">このメニューを消す</button></div>'
+        : '<div class="center sub" style="margin-top:10px;font-size:.875rem">メニューが1つだけのときは、消せません</div>';
+    }
+    return h + '<div class="bar"><button class="btn p big" data-act="menuSave"' + (ok ? '' : ' disabled style="opacity:.5"') + '>保存</button></div>';
   }
 
   function render() {
@@ -548,7 +602,7 @@
     else if (ui.view === 'finish') body = viewFinish();
     else if (ui.view === 'cal') body = viewCal();
     else if (ui.view === 'graph') body = ui.graph.name ? viewGraphDetail() : viewGraph();
-    else if (ui.view === 'menu') body = viewPlaceholder('menu', 'メニュー', 'メニューをつくる');
+    else if (ui.view === 'menu') body = ui.menuEdit ? viewMenuEdit() : viewMenu();
     else body = viewHome();
     app.innerHTML = body + sheetHtml();
     document.documentElement.style.setProperty('--scale', String(data.settings.textScale || 1));
@@ -711,7 +765,7 @@
       if (!window.confirm('バックアップを読み込みます。\n記録 ' + days + '日分で、いまの記録と置き換わります。よろしいですか？')) return;
       try { localStorage.setItem(KEY + '.before-import', JSON.stringify(data)); } catch (e2) { /* 控えが残せなくても続ける */ }
       data = n; save();
-      ui.record = null; ui.draft = null; ui.finish = null; ui.sheet = null; ui.cal = null; ui.view = 'home';
+      ui.record = null; ui.draft = null; ui.menuEdit = null; ui.finish = null; ui.sheet = null; ui.cal = null; ui.view = 'home';
       say('読み込みました（記録 ' + days + '日分）');
     };
     rd.readAsText(f);
@@ -764,6 +818,55 @@
       var k = el.dataset.k, l = data.logs[k];
       if (l && l.type === 'rest') { l.type = null; dropIfEmpty(k); save(); }
     },
+    menuNew: function () { ui.menuEdit = { id: null, name: '', days: [], exercises: [], orig: null }; ui.menuEdit.orig = menuSnap(ui.menuEdit); window.scrollTo(0, 0); },
+    menuEdit: function (v, el) {
+      var m = data.menus.filter(function (x) { return x.id === el.dataset.id; })[0];
+      if (!m) return;
+      ui.menuEdit = {
+        id: m.id, name: m.name, days: m.days.slice(),
+        exercises: m.exercises.map(function (ex) { var c = JSON.parse(JSON.stringify(ex)); c.useWeight = usesWeight(ex); c.prev = { weight: ex.weight, reps: ex.reps, sets: ex.sets, useWeight: c.useWeight, minutes: ex.minutes }; return c; })
+      };
+      ui.menuEdit.orig = menuSnap(ui.menuEdit);
+      window.scrollTo(0, 0);
+    },
+    menuBack: function () {
+      if (menuDirty() && !window.confirm('変更はまだ保存されていません。もどりますか？')) return;
+      ui.menuEdit = null; ui.sheet = null;
+    },
+    menuSave: function () {
+      var e = ui.menuEdit, name = e.name.trim().slice(0, 30);
+      if (!name || !e.exercises.length) return;
+      var menu = { id: e.id || ('m' + Date.now()), name: name, days: e.days.slice().sort(), exercises: e.exercises.map(exSave) }, i, hit = false;
+      for (i = 0; i < data.menus.length; i++) if (data.menus[i].id === menu.id) { data.menus[i] = menu; hit = true; }
+      if (!hit) data.menus.push(menu);
+      ui.draft = null; ui.menuEdit = null; ui.sheet = null;
+      save();
+      window.scrollTo(0, 0);
+    },
+    menuDelete: function () {
+      var e = ui.menuEdit;
+      if (!e.id || data.menus.length <= 1) return;
+      if (!window.confirm('「' + (e.name.trim() || 'このメニュー') + '」を消します。これまでの記録は残ります。よろしいですか？')) return;
+      data.menus = data.menus.filter(function (x) { return x.id !== e.id; });
+      if (ui.pickedMenu === e.id) ui.pickedMenu = null;
+      ui.draft = null; ui.menuEdit = null; ui.sheet = null;
+      save();
+      window.scrollTo(0, 0);
+    },
+    meDay: function (v) { var d = ui.menuEdit.days, i = d.indexOf(parseInt(v, 10)); if (i >= 0) d.splice(i, 1); else d.push(parseInt(v, 10)); },
+    meMove: function (v, el) {
+      var a = ui.menuEdit.exercises, i = +el.dataset.i, j = i + parseInt(v, 10), t;
+      if (j < 0 || j >= a.length) return;
+      t = a[i]; a[i] = a[j]; a[j] = t;
+    },
+    meRemove: function (v, el) { ui.menuEdit.exercises.splice(+el.dataset.i, 1); },
+    meAddCand: function (v, el) { menuAddItem(el.dataset.n, { weight: 0, reps: 10, sets: 3, useWeight: false }); },
+    meAddRun: function () { menuAddItem('ランニング', { weight: 0, reps: 5, sets: 1, useWeight: false, kind: 'time', minutes: 1 }); },
+    meAddFree: function () {
+      var name = window.prompt('種目の名前を入れてください');
+      if (!name || !name.trim()) return;
+      menuAddItem(name.trim().slice(0, 30), { weight: 0, reps: 10, sets: 3, useWeight: false });
+    },
     graphTab: function (v) { ui.graph = newGraph(); ui.graph.tab = v; window.scrollTo(0, 0); },
     graphOpen: function (v, el) { ui.graph = newGraph(); ui.graph.name = el.dataset.n; window.scrollTo(0, 0); },
     graphBack: function () { ui.graph = newGraph(); window.scrollTo(0, 0); },
@@ -806,14 +909,14 @@
       ui.view = !ui.record.editing && ui.record.date === dkey(new Date()) ? 'home' : 'cal';
       ui.record = null;
     },
-    chip: function (v, el) { var i = +el.dataset.i, f = el.dataset.f; ui.sheet = { i: i, f: f, value: ui.record.items[i][f] }; },
+    chip: function (v, el) { var i = +el.dataset.i, f = el.dataset.f; ui.sheet = { i: i, f: f, value: curItems()[i][f] }; },
     sheetBg: function () { ui.sheet = null; },
-    sheetReset: function () { var s = ui.sheet, it = ui.record.items[s.i]; s.value = it.prev ? it.prev[s.f] : s.value; },
+    sheetReset: function () { var s = ui.sheet, it = curItems()[s.i]; s.value = it.prev ? it.prev[s.f] : s.value; },
     quick: function (v) { var s = ui.sheet; s.value = clamp(Math.round((s.value + parseFloat(v)) * 100) / 100, 0, FIELDS[s.f].max); },
     sheetOk: function () {
       var s = ui.sheet, inp = document.getElementById('direct');
       if (inp && inp.value !== '') { var n = parseFloat(inp.value); if (isFinite(n)) s.value = clamp(Math.round(n * 100) / 100, 0, FIELDS[s.f].max); }
-      ui.record.items[s.i][s.f] = s.value; ui.sheet = null;
+      curItems()[s.i][s.f] = s.value; ui.sheet = null;
     },
     removeEx: function (v, el) { ui.record.items.splice(+el.dataset.i, 1); },
     addEx: function () {
@@ -823,7 +926,7 @@
       pushItem(name, { weight: 0, reps: 10, sets: 3, useWeight: false });
     },
     addRun: function () { pushItem('ランニング', { weight: 0, reps: 5, sets: 1, useWeight: false, kind: 'time', minutes: 1 }); },
-    toggleWeight: function (v, el) { var it = ui.record.items[+el.dataset.i]; it.useWeight = !it.useWeight; },
+    toggleWeight: function (v, el) { var it = curItems()[+el.dataset.i]; it.useWeight = !it.useWeight; },
     finishRecord: finishRecord,
     finishClose: function () { endFinish(true); },
     finishSave: function () { endFinish(true); },
@@ -844,11 +947,13 @@
     var fn = acts[el.dataset.act];
     if (!fn || el.disabled) return;
     if (ui.view === 'finish' && ui.finish) { var m = document.getElementById('memo'); if (m) ui.finish.memo = m.value; }
+    if (ui.menuEdit) { var ne = document.getElementById('mename'); if (ne) ui.menuEdit.name = ne.value.slice(0, 30); }
     fn(el.dataset.v, el);
     render();
   });
   document.addEventListener('input', function (e) {
     if (e.target && e.target.id === 'direct') { /* 入力中は再描画しない */ }
+    if (e.target && e.target.id === 'mename' && ui.menuEdit) ui.menuEdit.name = e.target.value.slice(0, 30);
   });
 
   window.__workout = { data: function () { return data; }, ui: ui, render: render }; /* 動作確認用 */
