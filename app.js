@@ -129,7 +129,7 @@
   }
 
   /* ---------- 画面の状態 ---------- */
-  function newGraph() { return { name: null, metric: null, range: 'm3', table: false, sel: null }; }
+  function newGraph() { return { tab: 'ex', name: null, metric: null, range: 'm3', table: false, sel: null }; }
   var ui = { view: 'home', pickedMenu: null, draft: null, graph: newGraph(), record: null, sheet: null, finish: null, settings: false, cal: null, msg: '' };
 
   function todayMenus() {
@@ -404,8 +404,75 @@
     });
     return s + '</svg>';
   }
+  /* ---------- グラフ（週の実施日数） ---------- */
+  function graphSwitch() {
+    return '<div style="padding:12px 20px 0"><div class="seg">' + [['ex', '種目の伸び'], ['week', '週の実施日数']].map(function (x) {
+      return '<button data-act="graphTab" data-v="' + x[0] + '" class="' + (ui.graph.tab === x[0] ? 'on' : '') + '">' + x[1] + '</button>';
+    }).join('') + '</div></div>';
+  }
+  /* 直近8週（今週を含む）の実施日数。月曜はじまり */
+  function weeklyCounts() {
+    var ws = weekStart(new Date()), out = [], i, st;
+    for (i = 7; i >= 0; i--) { st = addDays(ws, -7 * i); out.push({ k: dkey(st), v: weekDoneCount(st) }); }
+    return out;
+  }
+  function weekLabel(k) {
+    var a = parseKey(k), b = addDays(a, 6);
+    return (a.getMonth() + 1) + '/' + a.getDate() + '〜' + (b.getMonth() + 1) + '/' + b.getDate();
+  }
+  function barPath(x, y, w, h) {
+    var r = Math.min(4, h), f = function (n) { return n.toFixed(1); };
+    return 'M' + f(x) + ' ' + f(y + h) + 'V' + f(y + r) + 'Q' + f(x) + ' ' + f(y) + ' ' + f(x + r) + ' ' + f(y) + 'H' + f(x + w - r) + 'Q' + f(x + w) + ' ' + f(y) + ' ' + f(x + w) + ' ' + f(y + r) + 'V' + f(y + h) + 'Z';
+  }
+  function weekBarsSvg(ws, goal, sel) {
+    var W = 340, H = 220, L = 36, R = goal ? 64 : 22, T = 28, B = 34, pw = W - L - R, ph = H - T - B, n = ws.length;
+    var max = Math.max(goal || 0, 3, Math.max.apply(null, ws.map(function (x) { return x.v; })));
+    var step = max <= 4 ? 1 : 2, top = Math.ceil(max / step) * step, slot = pw / n, bw = Math.min(24, Math.floor(slot - 8)), t, i;
+    function Y(v) { return T + ph - ph * v / top; }
+    var cur = ws[n - 1];
+    var s = '<svg class="gchart" viewBox="0 0 ' + W + ' ' + H + '" role="img" aria-label="直近8週の実施日数の棒グラフ。今週は' + cur.v + '日' + (goal ? '、目標は' + goal + '日' : '') + '。下に一覧表もあります">';
+    if (sel !== null && ws[sel]) s += '<rect class="selband" x="' + (L + slot * sel).toFixed(1) + '" y="' + T + '" width="' + slot.toFixed(1) + '" height="' + ph + '" rx="6"/>';
+    for (t = 0; t <= top; t += step) s += '<line class="grid" x1="' + L + '" x2="' + (W - R) + '" y1="' + Y(t).toFixed(1) + '" y2="' + Y(t).toFixed(1) + '"/><text class="n" x="' + (L - 8) + '" y="' + (Y(t) + 4).toFixed(1) + '" text-anchor="end">' + t + '</text>';
+    ws.forEach(function (w, i) {
+      if (w.v > 0) s += '<path class="wbar" d="' + barPath(L + slot * i + (slot - bw) / 2, Y(w.v), bw, Y(0) - Y(w.v)) + '"/>';
+    });
+    if (goal) s += '<line class="goal" x1="' + L + '" x2="' + (W - R) + '" y1="' + Y(goal).toFixed(1) + '" y2="' + Y(goal).toFixed(1) + '"/><text x="' + (W - R + 6) + '" y="' + (Y(goal) + 4).toFixed(1) + '" text-anchor="start">目標 ' + goal + '日</text>';
+    if (cur.v > 0) s += '<text class="lbl n" x="' + (L + slot * (n - 1) + slot / 2).toFixed(1) + '" y="' + (Y(cur.v) - 6).toFixed(1) + '" text-anchor="middle">' + cur.v + '日</text>';
+    ws.forEach(function (w, i) {
+      if ((n - 1 - i) % 2) return;
+      var d = parseKey(w.k);
+      s += '<text x="' + (L + slot * i + slot / 2).toFixed(1) + '" y="' + (H - 10) + '" text-anchor="middle">' + (i === n - 1 ? '今週' : (d.getMonth() + 1) + '/' + d.getDate()) + '</text>';
+    });
+    ws.forEach(function (w, i) {
+      s += '<rect class="hit" x="' + (L + slot * i).toFixed(1) + '" y="' + T + '" width="' + slot.toFixed(1) + '" height="' + ph + '" data-act="graphPoint" data-v="' + i + '" role="button" tabindex="0" aria-label="' + esc(weekLabel(w.k) + ' ' + w.v + '日') + '"/>';
+    });
+    return s + '</svg>';
+  }
+  function viewGraphWeek(h) {
+    var g = ui.graph, goal = data.settings.weeklyGoal, ws = weeklyCounts(), n = ws.length;
+    var any = Object.keys(data.logs).some(function (k) { return data.logs[k].type === 'done'; });
+    if (!any) return h + '<div class="card"><div style="font-size:1.125rem;font-weight:700">まだ実施の記録がありません</div><div class="sub" style="margin-top:6px">記録すると、週ごとの実施日数がここに出ます。</div></div>' + tabs('graph');
+    var si = g.sel !== null && g.sel < n ? g.sel : null, cur = ws[si === null ? n - 1 : si];
+    h += '<div class="card" style="padding:14px 12px">';
+    if (goal) {
+      var hit = ws.filter(function (w) { return w.v >= goal; }).length;
+      h += '<div style="padding:0 8px 10px"><div class="cap">目標に届いた週</div><div class="n" style="font-size:1.5rem;font-weight:700">' + hit + ' / ' + n + '週</div></div>';
+    }
+    h += '<div style="padding:0 8px 6px"><div class="cap">' + (si === null ? '今週' : '選んだ週') + '</div><div class="n" style="font-size:1.25rem;font-weight:700">' + esc(weekLabel(cur.k)) + '　' + cur.v + '日</div></div>';
+    h += weekBarsSvg(ws, goal, si);
+    if (!goal) h += '<div class="sub" style="padding:0 8px;font-size:.875rem">週の目標を決めると、目標の線が出ます（右上の設定から）</div>';
+    h += '</div><div class="center" style="margin-top:6px"><button class="link" data-act="graphTable">' + (g.table ? '表をとじる' : '一覧で見る') + '</button></div>';
+    if (g.table) {
+      h += '<div class="card" style="padding:6px 20px"><div class="list">' + ws.slice().reverse().map(function (w) {
+        return '<div><span class="n">' + esc(weekLabel(w.k)) + (goal && w.v >= goal ? '<span class="sub">　目標に届きました</span>' : '') + '</span><b class="n">' + w.v + '日</b></div>';
+      }).join('') + '</div></div>';
+    }
+    return h + tabs('graph');
+  }
+
   function viewGraph() {
-    var names = exerciseNames(), h = topbar('グラフ', '伸びを見る') + warnBar();
+    var names = exerciseNames(), h = topbar('グラフ', '伸びを見る') + warnBar() + graphSwitch();
+    if (ui.graph.tab === 'week') return viewGraphWeek(h);
     if (!names.length) {
       return h + '<div class="card"><div style="font-size:1.125rem;font-weight:700">まだ記録がありません</div><div class="sub" style="margin-top:6px">記録すると、種目ごとの推移がここに出ます。</div></div>' + tabs('graph');
     }
@@ -697,6 +764,7 @@
       var k = el.dataset.k, l = data.logs[k];
       if (l && l.type === 'rest') { l.type = null; dropIfEmpty(k); save(); }
     },
+    graphTab: function (v) { ui.graph = newGraph(); ui.graph.tab = v; window.scrollTo(0, 0); },
     graphOpen: function (v, el) { ui.graph = newGraph(); ui.graph.name = el.dataset.n; window.scrollTo(0, 0); },
     graphBack: function () { ui.graph = newGraph(); window.scrollTo(0, 0); },
     graphMetric: function (v) { ui.graph.metric = v; ui.graph.sel = null; },

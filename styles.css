@@ -140,3 +140,6 @@ h1,h2,p{margin:0}
 .gchart .pt{fill:var(--g);stroke:#fff;stroke-width:2}
 .gchart .selring{fill:none;stroke:var(--g);stroke-width:2}
 .gchart .hit{fill:transparent;cursor:pointer}
+.gchart .wbar{fill:var(--g)}
+.gchart .goal{stroke:var(--sub);stroke-width:1.5;stroke-dasharray:6 4;fill:none}
+.gchart .selband{fill:var(--gs)}
