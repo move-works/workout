@@ -167,6 +167,10 @@
   }
   function warnBar() { return storageOk ? '' : '<div class="warn">このブラウザでは、記録を保存できません。プライベートブラウズを使っていませんか？</div>'; }
 
+  /* サウナのオン・オフ。筋トレ・休養の日数には数えない */
+  function saunaBtn(on) {
+    return '<button class="btn q' + (on ? ' on' : '') + '" data-act="sauna" aria-pressed="' + (on ? 'true' : 'false') + '">サウナ' + (on ? ' ✓' : '') + '</button>';
+  }
   function viewHome() {
     var now = new Date(), k = dkey(now), log = data.logs[k];
     var goal = data.settings.weeklyGoal, cnt = weekDoneCount(now);
@@ -180,7 +184,7 @@
     }
     var status = log && log.type;
     if (status === 'rest') {
-      h += '<div class="card"><div class="cap">今日</div><div style="font-size:1.375rem;font-weight:700;margin-top:2px">今日は休む日にしました</div><div class="sub" style="margin-top:2px">ゆっくり休んでください</div><button class="btn q" style="margin-top:14px" data-act="undoRest">やっぱり記録する</button></div>';
+      h += '<div class="card"><div class="cap">今日</div><div style="font-size:1.375rem;font-weight:700;margin-top:2px">今日は休む日にしました</div><div class="sub" style="margin-top:2px">ゆっくり休んでください</div><div class="row" style="margin-top:14px"><button class="btn q" data-act="undoRest">やっぱり記録する</button>' + saunaBtn(log && log.sauna) + '</div></div>';
     } else {
       var menu = draftMenu();
       if (status === 'done') {
@@ -202,7 +206,8 @@
           return '<button class="chip' + (m.id === menu.id ? ' chg' : '') + '" data-act="pickMenu" data-v="' + m.id + '">' + esc(m.name) + '</button>';
         }).join('') + '<button class="chip' + (menu.id === null ? ' chg' : '') + '" data-act="blankMenu">1から作る</button></div>';
         h += '</div>';
-        h += '<div class="row" style="margin:16px 20px 0">' + (status === 'done' ? '' : '<button class="btn q" style="width:128px;flex:none" data-act="rest">休む</button>') + '<button class="btn p big" data-act="startRecord"' + (empty ? ' disabled style="opacity:.5"' : '') + '>' + (status === 'done' ? 'もう1つ記録する' : '記録をはじめる') + '</button></div>';
+        h += '<div class="row" style="margin:16px 20px 0">' + (status === 'done' ? '' : '<button class="btn q" data-act="rest">休む</button>') + saunaBtn(log && log.sauna) + '</div>';
+        h += '<div class="row" style="margin:10px 20px 0"><button class="btn p big" data-act="startRecord"' + (empty ? ' disabled style="opacity:.5"' : '') + '>' + (status === 'done' ? 'もう1つ記録する' : '記録をはじめる') + '</button></div>';
       }
     }
     var mood = log && log.mood;
@@ -270,8 +275,8 @@
         if (lg2 && lg2.type === 'done') wkDone++;
         if (k <= todayK) anyPast = true;
         if (!inMonth) { h += '<div></div>'; continue; }
-        var cls = 'cell' + (lg2 && lg2.type === 'done' ? ' done' : lg2 && lg2.type === 'rest' ? ' rest' : '') + (dayFull(lg2) ? ' full' : '') + (k > todayK ? ' future' : '') + (k === todayK ? ' today' : '') + (k === c.sel ? ' sel' : '');
-        h += '<button class="' + cls + ' n" data-act="day" data-k="' + k + '" aria-label="' + (c.m + 1) + '月' + dt.getDate() + '日' + (lg2 && lg2.type === 'done' ? ' 実施' : lg2 && lg2.type === 'rest' ? ' 休養' : '') + (dayFull(lg2) ? '、全種目達成' : '') + '"><span>' + dt.getDate() + '</span></button>';
+        var cls = 'cell' + (lg2 && lg2.type === 'done' ? ' done' : lg2 && lg2.type === 'rest' ? ' rest' : '') + (dayFull(lg2) ? ' full' : '') + (lg2 && lg2.sauna ? ' sauna' : '') + (k > todayK ? ' future' : '') + (k === todayK ? ' today' : '') + (k === c.sel ? ' sel' : '');
+        h += '<button class="' + cls + ' n" data-act="day" data-k="' + k + '" aria-label="' + (c.m + 1) + '月' + dt.getDate() + '日' + (lg2 && lg2.type === 'done' ? ' 実施' : lg2 && lg2.type === 'rest' ? ' 休養' : '') + (dayFull(lg2) ? '、全種目達成' : '') + (lg2 && lg2.sauna ? '、サウナ' : '') + '"><span>' + dt.getDate() + '</span></button>';
       }
       if (goal && anyPast) {
         var ok = wkDone >= goal;
@@ -279,11 +284,12 @@
       } else { h += '<div></div>'; }
       h += '</div>';
     }
-    h += '<div class="legend" style="margin-top:10px;padding-left:4px"><span><i style="background:var(--g)"></i>実施</span><span><i style="background:var(--bls);border:2.5px solid var(--bl)"></i>休養</span><span><i style="border:2px dashed var(--g)"></i>今日</span><span><i class="fl">✓</i>全種目</span></div></div>';
+    h += '<div class="legend" style="margin-top:10px;padding-left:4px;flex-wrap:wrap;row-gap:6px"><span><i style="background:var(--g)"></i>実施</span><span><i style="background:var(--bls);border:2.5px solid var(--bl)"></i>休養</span><span><i style="border:2px dashed var(--g)"></i>今日</span><span><i class="fl">✓</i>全種目</span><span><i style="background:var(--bl)"></i>サウナ</span></div></div>';
     var sl = data.logs[c.sel], sd = parseKey(c.sel);
     h += '<div class="card"><div style="font-size:1.0625rem;font-weight:700">' + (sd.getMonth() + 1) + '/' + sd.getDate() + '（' + DOW[dowIdx(sd)] + '）</div>';
-    if (sl && (sl.type || sl.mood)) {
+    if (sl && (sl.type || sl.mood || sl.sauna)) {
       if (sl.type === 'rest') h += '<div class="sub" style="margin-top:2px">休養</div>';
+      if (sl.sauna) h += '<div class="sub" style="margin-top:2px">サウナ</div>';
       (sl.sessions || []).forEach(function (s) {
         var ach = typeof s.planned === 'number' && s.planned > 0
           ? (s.got === s.planned ? '<div class="note">全種目できました（' + s.got + '/' + s.planned + '）</div>' : '<div class="sub" style="font-size:.8125rem">' + s.planned + '種目中' + s.got + '種目</div>') : '';
@@ -429,6 +435,7 @@
       out.logs[k] = {
         type: l.type === 'done' || l.type === 'rest' ? l.type : null,
         mood: mood >= 1 && mood <= 5 ? mood : null,
+        sauna: l.sauna === true,
         memo: str(l.memo, 500),
         sessions: (Array.isArray(l.sessions) ? l.sessions : []).slice(0, 20).map(function (ss) {
           ss = ss || {};
@@ -510,6 +517,7 @@
     goal: function (v) { data.settings.weeklyGoal = clamp((data.settings.weeklyGoal || 3) + parseInt(v, 10), 1, 7); save(); },
     goalNone: function () { data.settings.weeklyGoal = null; save(); },
     goalSet: function () { data.settings.weeklyGoal = 3; save(); },
+    sauna: function () { var l = getLog(dkey(new Date()), true); l.sauna = !l.sauna; save(); },
     pickMenu: function (v) { ui.pickedMenu = v; ui.draft = null; }, /* 選び直すと、保存済みのメニューからコピーし直す */
     blankMenu: function () { ui.draft = { id: null, name: 'その日のメニュー', exercises: [] }; },
     draftRemove: function (v, el) { draftMenu().exercises.splice(+el.dataset.i, 1); },
