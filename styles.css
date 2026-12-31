@@ -149,3 +149,7 @@ h1,h2,p{margin:0}
 .days .chip{flex:1;min-width:0;padding:0}
 .mvs{display:flex;gap:2px;flex:none}
 input.direct[type=text]{font-size:1.0625rem;font-weight:400}
+.exname{display:flex;align-items:center;gap:8px;min-height:44px;padding:0;border:0;background:transparent;text-align:left}
+.exname b{text-decoration:underline;text-underline-offset:4px}
+.pic{flex:none;font-size:.75rem;font-weight:700;color:var(--g);background:var(--gs);border-radius:8px;padding:2px 8px}
+.eximg{display:block;width:100%;height:auto;margin-top:8px;border-radius:14px}

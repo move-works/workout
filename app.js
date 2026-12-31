@@ -13,6 +13,12 @@
     sets: { label: 'セット数', unit: 'セット', quick: [-1, 1], max: 30 },
     minutes: { label: '時間', unit: '分', quick: [-5, -1, 1, 5], max: 600 }
   };
+  var IMAGES = {
+    'ドローイン・プランク': 'images/draw-in-plank.jpg',
+    'サイド・プランク': 'images/side-plank.jpg',
+    'バードドッグ': 'images/bird-dog.jpg',
+    'ヒップリフト': 'images/hip-lift.jpg'
+  };
   var ICONS = {
     today: '<svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M8 12.5l2.7 2.7L16 9.5"/></svg>',
     cal: '<svg viewBox="0 0 24 24" aria-hidden="true"><rect x="4" y="5" width="16" height="15" rx="3"/><path d="M4 10h16M8 3v4M16 3v4"/></svg>',
@@ -164,7 +170,7 @@
 
   /* ---------- 画面の状態 ---------- */
   function newGraph() { return { tab: 'ex', name: null, metric: null, range: 'm3', table: false, sel: null }; }
-  var ui = { view: 'home', pickedMenu: null, draft: null, menuEdit: null, graph: newGraph(), record: null, sheet: null, finish: null, settings: false, cal: null, msg: '' };
+  var ui = { view: 'home', pickedMenu: null, draft: null, menuEdit: null, graph: newGraph(), record: null, sheet: null, img: null, finish: null, settings: false, cal: null, msg: '' };
 
   /* いま直している種目の一覧（記録画面なら記録、メニュー編集ならメニュー） */
   function curItems() { return ui.menuEdit ? ui.menuEdit.exercises : ui.record.items; }
@@ -253,6 +259,10 @@
     return h + tabs('home');
   }
 
+  function exName(name) {
+    if (!IMAGES[name]) return '<b>' + esc(name) + '</b>';
+    return '<button class="exname" data-act="imgOpen" data-n="' + esc(name) + '" aria-label="' + esc(name) + 'の画像を見る"><b>' + esc(name) + '</b><span class="pic">画像</span></button>';
+  }
   function chipHtml(i, f, ex) {
     var v = ex[f], txt = f === 'weight' ? fmt(v) + 'kg' : f === 'reps' ? v + '回' : f === 'minutes' ? fmtMin(v) : v + 'セット';
     var chg = ex.prev && ex.prev[f] !== v;
@@ -269,7 +279,7 @@
         if (ex.useWeight && ex.prev.weight !== ex.weight) note = '前回 ' + fmt(ex.prev.weight) + 'kg から変更';
         else if (ex.prev.reps !== ex.reps || ex.prev.sets !== ex.sets || ex.prev.minutes !== ex.minutes) note = '前回から変更あり';
       }
-      h += '<div class="excard"><div class="exhead"><div><b>' + esc(ex.name) + '</b>' + (note ? '<div class="note">' + note + '</div>' : '') + '</div><button class="x" data-act="removeEx" data-i="' + i + '" aria-label="' + esc(ex.name) + 'をはずす">×</button></div><div class="chips">' + (isTime(ex) ? chipHtml(i, 'minutes', ex) + chipHtml(i, 'reps', ex) + '</div></div>' : (ex.useWeight ? chipHtml(i, 'weight', ex) : '') + chipHtml(i, 'reps', ex) + chipHtml(i, 'sets', ex) + '</div><div style="margin-top:6px"><button class="link" data-act="toggleWeight" data-i="' + i + '">' + (ex.useWeight ? '重さを使わない' : '重さも記録する') + '</button></div></div>');
+      h += '<div class="excard"><div class="exhead"><div>' + exName(ex.name) + (note ? '<div class="note">' + note + '</div>' : '') + '</div><button class="x" data-act="removeEx" data-i="' + i + '" aria-label="' + esc(ex.name) + 'をはずす">×</button></div><div class="chips">' + (isTime(ex) ? chipHtml(i, 'minutes', ex) + chipHtml(i, 'reps', ex) + '</div></div>' : (ex.useWeight ? chipHtml(i, 'weight', ex) : '') + chipHtml(i, 'reps', ex) + chipHtml(i, 'sets', ex) + '</div><div style="margin-top:6px"><button class="link" data-act="toggleWeight" data-i="' + i + '">' + (ex.useWeight ? '重さを使わない' : '重さも記録する') + '</button></div></div>');
     });
     h += '<button class="add" data-act="addEx">＋ 種目を追加</button>';
     h += '<button class="add" data-act="addRun">＋ ランニングを追加</button>';
@@ -546,6 +556,11 @@
   }
 
   function sheetHtml() {
+    if (ui.img && IMAGES[ui.img]) {
+      return '<div class="scrim" data-act="imgClose"><div class="sheet" role="dialog" aria-label="' + esc(ui.img) + 'の画像" data-stop="1"><div class="grab"></div>' +
+        '<div style="display:flex;justify-content:space-between;align-items:center"><div class="cap" style="font-size:.9375rem">' + esc(ui.img) + '</div><button class="link" data-act="imgClose">とじる</button></div>' +
+        '<img class="eximg" src="' + IMAGES[ui.img] + '" alt="' + esc(ui.img) + 'のやり方の画像"></div></div>';
+    }
     if (ui.settings) {
       var s = data.settings, g = s.weeklyGoal;
       return '<div class="scrim" data-act="closeSheet"><div class="sheet" role="dialog" aria-label="設定" data-stop="1"><div class="grab"></div>' +
@@ -613,7 +628,7 @@
     }).join('') + '</div></div>';
     h += '<div class="cap" style="margin:18px 20px 8px">種目（数字は、記録のときの最初の値になります）</div>';
     m.exercises.forEach(function (ex, i) {
-      h += '<div class="excard"><div class="exhead"><div><b>' + esc(ex.name) + '</b></div><div class="mvs">' +
+      h += '<div class="excard"><div class="exhead"><div>' + exName(ex.name) + '</div><div class="mvs">' +
         '<button class="x" data-act="meMove" data-i="' + i + '" data-v="-1" aria-label="' + esc(ex.name) + 'を上へ"' + (i === 0 ? ' disabled style="opacity:.3"' : '') + '>↑</button>' +
         '<button class="x" data-act="meMove" data-i="' + i + '" data-v="1" aria-label="' + esc(ex.name) + 'を下へ"' + (i === m.exercises.length - 1 ? ' disabled style="opacity:.3"' : '') + '>↓</button>' +
         '<button class="x" data-act="meRemove" data-i="' + i + '" aria-label="' + esc(ex.name) + 'をはずす">×</button></div></div><div class="chips">' +
@@ -951,6 +966,8 @@
       if (f === 'minutes' && val > 0 && (val < 1 || Math.round(val * 60) % 60 !== 0)) ui.sheet.unit = 'sec';
     },
     sheetUnit: function (v) { ui.sheet.unit = v === 'sec' ? 'sec' : 'min'; },
+    imgOpen: function (v, el) { ui.img = el.dataset.n; },
+    imgClose: function () { ui.img = null; },
     sheetBg: function () { ui.sheet = null; },
     sheetReset: function () { var s = ui.sheet, it = curItems()[s.i]; s.value = it.prev ? it.prev[s.f] : s.value; },
     quick: function (v) {
