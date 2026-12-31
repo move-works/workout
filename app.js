@@ -186,10 +186,10 @@
 
   /* ---------- 画面の状態 ---------- */
   function newGraph() { return { tab: 'ex', name: null, metric: null, range: 'm3', table: false, sel: null }; }
-  var ui = { view: 'home', pickedMenu: null, draft: null, menuEdit: null, graph: newGraph(), record: null, sheet: null, img: null, add: null, finish: null, settings: false, cal: null, msg: '' };
+  var ui = { view: 'home', pickedMenu: null, today: null, menuEdit: null, graph: newGraph(), record: null, sheet: null, img: null, add: null, finish: null, settings: false, cal: null, msg: '' };
 
   /* いま直している種目の一覧（記録画面なら記録、メニュー編集ならメニュー） */
-  function curItems() { return ui.menuEdit ? ui.menuEdit.exercises : ui.record.items; }
+  function curItems() { return ui.menuEdit ? ui.menuEdit.exercises : activeRec().items; }
 
   function todayMenus() {
     var di = dowIdx(new Date());
@@ -201,15 +201,30 @@
     for (i = 0; i < data.menus.length; i++) if (data.menus[i].id === ui.pickedMenu) return data.menus[i];
     return cands[0] || null;
   }
-  /* 今日の記録に使う、その日限りのメニュー。保存済みのメニューは変えない */
-  function draftMenu() {
-    if (!ui.draft) {
-      var m = currentMenu();
-      ui.draft = m
-        ? { id: m.id, name: m.name, exercises: m.exercises.map(function (ex) { return JSON.parse(JSON.stringify(ex)); }) }
-        : { id: null, name: 'その日のメニュー', exercises: [] };
-    }
-    return ui.draft;
+  /* 記録の元になる形を作る（date は記録する日） */
+  function buildRecord(menu, date) {
+    return {
+      date: date, menuId: menu.id, menuName: menu.name, dirty: false,
+      planned: menu.exercises.map(function (ex) { return ex.name; }),
+      items: menu.exercises.map(function (ex) {
+        var p = lastValues(ex.name, date) || { weight: ex.weight, reps: ex.reps, sets: ex.sets, useWeight: usesWeight(ex), kind: ex.kind, minutes: ex.minutes };
+        return { name: ex.name, weight: p.weight, reps: p.reps, sets: p.sets, useWeight: p.useWeight, kind: p.kind, minutes: p.minutes, prev: { weight: p.weight, reps: p.reps, sets: p.sets, useWeight: p.useWeight, minutes: p.minutes } };
+      })
+    };
+  }
+  /* 今日タブで、そのまま記録しながら直す記録。保存済みのメニューは変えない */
+  function todayRec() {
+    var k = dkey(new Date());
+    if (!ui.today || ui.today.date !== k) ui.today = buildRecord(currentMenu() || { id: null, name: 'その日のメニュー', exercises: [] }, k);
+    return ui.today;
+  }
+  /* いま画面で直している記録（今日タブなら今日の記録、記録画面ならその記録） */
+  function activeRec() { return ui.view === 'home' ? todayRec() : ui.record; }
+  /* 数字や種目を直したか（メニューを選び直すとき、消えてよいか聞くため） */
+  function recDirty(r) {
+    return !!r && (r.items.length !== r.planned.length || r.items.some(function (it) {
+      return !it.prev || r.planned.indexOf(it.name) < 0 || it.prev.weight !== it.weight || it.prev.reps !== it.reps || it.prev.sets !== it.sets || it.prev.useWeight !== it.useWeight || it.prev.minutes !== it.minutes;
+    }));
   }
 
   /* ---------- 画面 ---------- */
@@ -246,29 +261,19 @@
     if (status === 'rest') {
       h += '<div class="card"><div class="cap">今日</div><div style="font-size:1.375rem;font-weight:700;margin-top:2px">今日は休む日にしました</div><div class="sub" style="margin-top:2px">ゆっくり休んでください</div><div class="row" style="margin-top:14px"><button class="btn q" data-act="undoRest">やっぱり記録する</button>' + saunaBtn(log && log.sauna) + '</div></div>';
     } else {
-      var menu = draftMenu();
       if (status === 'done') {
         h += '<div class="card"><div class="cap">今日</div><div style="font-size:1.375rem;font-weight:700;margin-top:2px">今日は記録しました</div><div class="sub" style="margin-top:2px">' + log.sessions.map(function (s) { return esc(s.menuName); }).join('、') + '</div></div>';
       }
-      {
-        var empty = menu.exercises.length === 0;
-        h += '<div class="card"><div class="cap">' + (status === 'done' ? 'もう1つ記録する' : '今日のメニュー') + '（この日だけ直せます）</div>';
-        if (empty) {
-          h += '<div class="sub" style="margin-top:6px">種目がありません。下のボタンで追加してください</div>';
-        } else {
-          h += '<div class="list" style="margin-top:2px">' + menu.exercises.map(function (ex, i) {
-            var p = lastValues(ex.name) || ex;
-            return '<div><b>' + esc(ex.name) + '</b><div style="display:flex;align-items:center;gap:4px"><span class="n sub">' + summary(p) + '</span><button class="x" data-act="draftRemove" data-i="' + i + '" aria-label="' + esc(ex.name) + 'をはずす">×</button></div></div>';
-          }).join('') + '</div>';
-        }
-        h += '<div style="margin-top:8px"><button class="add" style="margin:0;width:100%" data-act="draftAdd">＋ 種目を追加</button><button class="add" style="margin:8px 0 0;width:100%" data-act="draftRun">＋ ランニングを追加</button></div>';
-        h += '<div class="cap" style="margin-top:12px">メニューを選び直す</div><div class="menus">' + data.menus.map(function (m) {
-          return '<button class="chip' + (m.id === menu.id ? ' chg' : '') + '" data-act="pickMenu" data-v="' + m.id + '">' + esc(m.name) + '</button>';
-        }).join('') + '<button class="chip' + (menu.id === null ? ' chg' : '') + '" data-act="blankMenu">1から作る</button></div>';
-        h += '</div>';
-        h += '<div class="row" style="margin:16px 20px 0">' + (status === 'done' ? '' : '<button class="btn q" data-act="rest">休む</button>') + saunaBtn(log && log.sauna) + '</div>';
-        h += '<div class="row" style="margin:10px 20px 0"><button class="btn p big" data-act="startRecord"' + (empty ? ' disabled style="opacity:.5"' : '') + '>' + (status === 'done' ? 'もう1つ記録する' : '記録をはじめる') + '</button></div>';
-      }
+      var r = todayRec(), empty = r.items.length === 0;
+      h += '<div class="card"><div class="cap">' + (status === 'done' ? 'もう1つ記録する' : '今日のメニュー') + ' ・ ' + esc(r.menuName) + '</div>';
+      h += '<div class="cap" style="margin-top:8px">メニューを選び直す</div><div class="menus">' + data.menus.map(function (m) {
+        return '<button class="chip' + (m.id === r.menuId ? ' chg' : '') + '" data-act="pickMenu" data-v="' + m.id + '">' + esc(m.name) + '</button>';
+      }).join('') + '<button class="chip' + (r.menuId === null ? ' chg' : '') + '" data-act="blankMenu">1から作る</button></div>';
+      h += '</div>';
+      h += '<div class="hint">数字は前回の値が入っています。変えたい所だけタップ</div>';
+      h += recCards(r);
+      h += '<div class="row" style="margin:16px 20px 0"><button class="btn p big" data-act="finishRecord"' + (empty ? ' disabled style="opacity:.5"' : '') + '>記録を完了する</button></div>';
+      h += '<div class="row" style="margin:10px 20px 0">' + (status === 'done' ? '' : '<button class="btn q" data-act="rest">休む</button>') + saunaBtn(log && log.sauna) + '</div>';
     }
     var mood = log && log.mood;
     h += '<div class="card" style="padding:14px 10px 10px"><div class="cap" style="padding:0 10px 6px">今日の体調（あとからでもOK）</div>' + faceRow(mood || 0, 36) + '</div>';
@@ -284,11 +289,9 @@
     var chg = ex.prev && ex.prev[f] !== v;
     return '<button class="chip n' + (chg ? ' chg' : '') + '" data-act="chip" data-i="' + i + '" data-f="' + f + '" aria-label="' + FIELDS[f].label + ' ' + txt + '。タップして変更">' + txt + '</button>';
   }
-  function viewRecord() {
-    var r = ui.record;
-    var rd = parseKey(r.date), isPast = r.date !== dkey(new Date());
-    var h = topBack(esc(r.menuName), ((isPast || r.editing) ? (rd.getMonth() + 1) + '/' + rd.getDate() + '（' + DOW[dowIdx(rd)] + '）・' : '') + (r.editing ? '修正・' : '') + r.items.length + '種目', 'recordBack');
-    h += '<div style="height:12px"></div><div class="hint">' + (r.editing ? '数字は保存されている値です。変えたい所だけタップ' : '数字は前回の値が入っています。変えたい所だけタップ') + '</div>';
+  /* 種目のカード（数字ボタン・画像・はずす）と、追加ボタン。記録画面と今日タブで共通 */
+  function recCards(r) {
+    var h = '';
     r.items.forEach(function (ex, i) {
       var note = '';
       if (ex.prev) {
@@ -299,6 +302,14 @@
     });
     h += '<button class="add" data-act="addEx">＋ 種目を追加</button>';
     h += '<button class="add" data-act="addRun">＋ ランニングを追加</button>';
+    return h;
+  }
+  function viewRecord() {
+    var r = ui.record;
+    var rd = parseKey(r.date), isPast = r.date !== dkey(new Date());
+    var h = topBack(esc(r.menuName), ((isPast || r.editing) ? (rd.getMonth() + 1) + '/' + rd.getDate() + '（' + DOW[dowIdx(rd)] + '）・' : '') + (r.editing ? '修正・' : '') + r.items.length + '種目', 'recordBack');
+    h += '<div style="height:12px"></div><div class="hint">' + (r.editing ? '数字は保存されている値です。変えたい所だけタップ' : '数字は前回の値が入っています。変えたい所だけタップ') + '</div>';
+    h += recCards(r);
     h += '<div class="bar"><button class="btn p big" data-act="finishRecord"' + (r.items.length ? '' : ' disabled style="opacity:.5"') + '>' + (r.editing ? '変更を保存' : '記録を完了する') + '</button></div>';
     return h;
   }
@@ -686,14 +697,7 @@
   /* ---------- 操作 ---------- */
   function startRecord(menu, date) {
     if (!menu) return;
-    ui.record = {
-      date: date, menuId: menu.id, menuName: menu.name, dirty: false,
-      planned: menu.exercises.map(function (ex) { return ex.name; }),
-      items: menu.exercises.map(function (ex) {
-        var p = lastValues(ex.name, date) || { weight: ex.weight, reps: ex.reps, sets: ex.sets, useWeight: usesWeight(ex), kind: ex.kind, minutes: ex.minutes };
-        return { name: ex.name, weight: p.weight, reps: p.reps, sets: p.sets, useWeight: p.useWeight, kind: p.kind, minutes: p.minutes, prev: { weight: p.weight, reps: p.reps, sets: p.sets, useWeight: p.useWeight, minutes: p.minutes } };
-      })
-    };
+    ui.record = buildRecord(menu, date);
     ui.view = 'record';
     window.scrollTo(0, 0);
   }
@@ -707,7 +711,7 @@
     if (l && !l.type && !l.mood && !l.memo && !l.sauna && !(l.sessions && l.sessions.length)) delete data.logs[k];
   }
   function finishRecord() {
-    var r = ui.record, k = r.date, pbs = [];
+    var r = activeRec(), k = r.date, pbs = [], onToday = ui.view === 'home';
     if (r.editing) { /* 直す場合: 足さずに、元の記録を置き換える */
       var lg = data.logs[k], old = lg && lg.sessions[r.editing.index];
       if (old) {
@@ -730,7 +734,8 @@
     log.sessions.push({ menuId: r.menuId, menuName: r.menuName, planned: r.planned.length, got: got, items: saveItems(r.items) });
     save();
     ui.finish = { date: k, menuName: r.menuName, count: r.items.length, pbs: pbs, mood: log.mood || null, memo: log.memo || '' };
-    ui.record = null; ui.draft = null; ui.view = 'finish';
+    if (onToday) ui.today = null; else ui.record = null;
+    ui.view = 'finish';
     window.scrollTo(0, 0);
   }
   function endFinish(saveMoodMemo) {
@@ -841,7 +846,7 @@
       if (!window.confirm('バックアップを読み込みます。\n記録 ' + days + '日分で、いまの記録と置き換わります。よろしいですか？')) return;
       try { localStorage.setItem(KEY + '.before-import', JSON.stringify(data)); } catch (e2) { /* 控えが残せなくても続ける */ }
       data = n; save();
-      ui.record = null; ui.draft = null; ui.menuEdit = null; ui.finish = null; ui.sheet = null; ui.cal = null; ui.view = 'home';
+      ui.record = null; ui.today = null; ui.menuEdit = null; ui.finish = null; ui.sheet = null; ui.cal = null; ui.view = 'home';
       say('読み込みました（記録 ' + days + '日分）');
     };
     rd.readAsText(f);
@@ -849,8 +854,8 @@
 
   /* 記録中に種目を足す。前回の値があればそれを使い、なければ def から始める */
   function pushItem(name, def) {
-    var last = lastValues(name, ui.record.date), p = last || def;
-    ui.record.items.push({ name: name, weight: p.weight, reps: p.reps, sets: p.sets, useWeight: p.useWeight, kind: p.kind, minutes: p.minutes, prev: last ? { weight: p.weight, reps: p.reps, sets: p.sets, useWeight: p.useWeight, minutes: p.minutes } : null });
+    var r = activeRec(), last = lastValues(name, r.date), p = last || def;
+    r.items.push({ name: name, weight: p.weight, reps: p.reps, sets: p.sets, useWeight: p.useWeight, kind: p.kind, minutes: p.minutes, prev: last ? { weight: p.weight, reps: p.reps, sets: p.sets, useWeight: p.useWeight, minutes: p.minutes } : null });
   }
 
   function foldName(s) { /* ひらがな→カタカナ、全角半角・大小・空白・「・」をそろえる */
@@ -888,7 +893,6 @@
     ui.add = null;
     var def = menuDef(name) || { weight: 0, reps: 10, sets: 3, useWeight: false };
     if (a.mode === 'rec') pushItem(name, def);
-    else if (a.mode === 'draft') { var last = lastValues(name), p = last || def; draftMenu().exercises.push({ name: name, weight: p.weight, reps: p.reps, sets: p.sets, useWeight: p.useWeight, kind: p.kind, minutes: p.minutes }); }
     else menuAddItem(name, def);
   }
 
@@ -954,7 +958,7 @@
       var menu = { id: e.id || ('m' + Date.now()), name: name, days: e.days.slice().sort(), exercises: e.exercises.map(exSave) }, i, hit = false;
       for (i = 0; i < data.menus.length; i++) if (data.menus[i].id === menu.id) { data.menus[i] = menu; hit = true; }
       if (!hit) data.menus.push(menu);
-      ui.draft = null; ui.menuEdit = null; ui.sheet = null;
+      ui.today = null; ui.menuEdit = null; ui.sheet = null;
       save();
       window.scrollTo(0, 0);
     },
@@ -964,7 +968,7 @@
       if (!window.confirm('「' + (e.name.trim() || 'このメニュー') + '」を消します。これまでの記録は残ります。よろしいですか？')) return;
       data.menus = data.menus.filter(function (x) { return x.id !== e.id; });
       if (ui.pickedMenu === e.id) ui.pickedMenu = null;
-      ui.draft = null; ui.menuEdit = null; ui.sheet = null;
+      ui.today = null; ui.menuEdit = null; ui.sheet = null;
       save();
       window.scrollTo(0, 0);
     },
@@ -986,17 +990,14 @@
     graphTable: function () { ui.graph.table = !ui.graph.table; },
     graphPoint: function (v) { var i = parseInt(v, 10); ui.graph.sel = ui.graph.sel === i ? null : i; },
     sauna: function () { var l = getLog(dkey(new Date()), true); l.sauna = !l.sauna; save(); },
-    pickMenu: function (v) { ui.pickedMenu = v; ui.draft = null; }, /* 選び直すと、保存済みのメニューからコピーし直す */
-    blankMenu: function () { ui.draft = { id: null, name: 'その日のメニュー', exercises: [] }; },
-    draftRemove: function (v, el) { draftMenu().exercises.splice(+el.dataset.i, 1); },
-    draftAdd: function () { ui.add = { mode: 'draft', text: '', focus: true }; },
-    draftRun: function () {
-      var last = lastValues('ランニング');
-      draftMenu().exercises.push(last
-        ? { name: 'ランニング', weight: 0, reps: last.reps, sets: 1, useWeight: false, kind: 'time', minutes: last.minutes }
-        : { name: 'ランニング', weight: 0, reps: 5, sets: 1, useWeight: false, kind: 'time', minutes: 1 });
+    pickMenu: function (v) { /* 選び直すと、保存済みのメニューからコピーし直す */
+      if (recDirty(ui.today) && !window.confirm('いまの変更は消えます。メニューを選び直しますか？')) return;
+      ui.pickedMenu = v; ui.today = null;
     },
-    startRecord: function () { startRecord(draftMenu(), dkey(new Date())); },
+    blankMenu: function () {
+      if (recDirty(ui.today) && !window.confirm('いまの変更は消えます。1から作りますか？')) return;
+      ui.today = buildRecord({ id: null, name: 'その日のメニュー', exercises: [] }, dkey(new Date()));
+    },
     recordPast: function (v, el) {
       var m = data.menus.filter(function (x) { return x.id === v; })[0], k = el.dataset.k;
       if (m && k < dkey(new Date())) startRecord(m, k); /* 今日と未来は対象外 */
@@ -1033,7 +1034,7 @@
       if (inp && inp.value !== '') { var n = parseFloat(inp.value); if (isFinite(n)) s.value = s.unit === 'sec' ? clamp(Math.round(n), 0, FIELDS.minutes.max * 60) / 60 : clamp(Math.round(n * 100) / 100, 0, FIELDS[s.f].max); }
       curItems()[s.i][s.f] = s.value; ui.sheet = null;
     },
-    removeEx: function (v, el) { ui.record.items.splice(+el.dataset.i, 1); },
+    removeEx: function (v, el) { activeRec().items.splice(+el.dataset.i, 1); },
     addEx: function () { ui.add = { mode: 'rec', text: '', focus: true }; },
     addPick: function (v, el) { addFinish(el.dataset.n); },
     addOk: function () { addFinish(ui.add.text); },
