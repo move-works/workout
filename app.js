@@ -96,6 +96,22 @@
     });
     if (changed) save();
   })();
+  /* 腰痛対策に、サイド・プランク／バードドッグ／ヒップリフトを1回だけ足す。消したあとは戻さない */
+  (function () {
+    if (data.settings.backMenuMore) return;
+    data.settings.backMenuMore = true;
+    var m = data.menus.filter(function (x) { return x.name === '腰痛対策'; })[0];
+    if (m) {
+      [
+        { name: 'サイド・プランク', weight: 0, reps: 2, sets: 1, useWeight: false, kind: 'time', minutes: 20 / 60 },
+        { name: 'バードドッグ', weight: 0, reps: 5, sets: 1, useWeight: false },
+        { name: 'ヒップリフト', weight: 0, reps: 10, sets: 1, useWeight: false }
+      ].forEach(function (ex) {
+        if (!m.exercises.some(function (e) { return e.name === ex.name; })) m.exercises.push(ex);
+      });
+    }
+    save();
+  })();
   function save() { try { localStorage.setItem(KEY, JSON.stringify(data)); } catch (e) { storageOk = false; } }
 
   /* ---------- 日付 ---------- */
@@ -743,7 +759,8 @@
       weeklyGoal: s.weeklyGoal == null ? null : num(s.weeklyGoal, 1, 7, 3),
       textScale: [1, 1.15, 1.3].indexOf(scale) >= 0 ? scale : 1,
       lastBackup: typeof s.lastBackup === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(s.lastBackup) ? s.lastBackup : null,
-      backMenuAdded: s.backMenuAdded === true
+      backMenuAdded: s.backMenuAdded === true,
+      backMenuMore: s.backMenuMore === true
     }, menus: [], logs: {} };
     d.menus.slice(0, 50).forEach(function (m, idx) {
       if (!m || typeof m !== 'object') return;
