@@ -70,11 +70,25 @@
       var id = 'mback';
       while (data.menus.some(function (m) { return m.id === id; })) id += 'x';
       data.menus.push({ id: id, name: '腰痛対策', days: [5], exercises: [
-        { name: 'ドローイン（10秒キープ）', weight: 0, reps: 4, sets: 1, useWeight: false },
+        { name: 'ドローイン・プランク', weight: 0, reps: 2, sets: 1, useWeight: false, kind: 'time', minutes: 20 / 60 },
         { name: '前屈ストレッチ', weight: 0, reps: 1, sets: 1, useWeight: false, kind: 'time', minutes: 1 },
         { name: '膝つきプランク', weight: 0, reps: 1, sets: 1, useWeight: false, kind: 'time', minutes: 0.5 }] });
     }
     try { localStorage.setItem(KEY, JSON.stringify(data)); } catch (e) { storageOk = false; }
+  })();
+  /* 腰痛対策の「ドローイン（10秒キープ）」を、手を加えていなければ「ドローイン・プランク」（20秒 × 2回）に置き換える */
+  (function () {
+    var changed = false;
+    data.menus.forEach(function (m) {
+      if (m.name !== '腰痛対策') return;
+      m.exercises.forEach(function (ex, i) {
+        if (ex.name === 'ドローイン（10秒キープ）' && ex.reps === 4 && ex.sets === 1 && !ex.kind) {
+          m.exercises[i] = { name: 'ドローイン・プランク', weight: 0, reps: 2, sets: 1, useWeight: false, kind: 'time', minutes: 20 / 60 };
+          changed = true;
+        }
+      });
+    });
+    if (changed) save();
   })();
   function save() { try { localStorage.setItem(KEY, JSON.stringify(data)); } catch (e) { storageOk = false; } }
 
