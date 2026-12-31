@@ -186,7 +186,7 @@
 
   /* ---------- 画面の状態 ---------- */
   function newGraph() { return { tab: 'ex', name: null, metric: null, range: 'm3', table: false, sel: null }; }
-  var ui = { view: 'home', pickedMenu: null, draft: null, menuEdit: null, graph: newGraph(), record: null, sheet: null, img: null, finish: null, settings: false, cal: null, msg: '' };
+  var ui = { view: 'home', pickedMenu: null, draft: null, menuEdit: null, graph: newGraph(), record: null, sheet: null, img: null, add: null, finish: null, settings: false, cal: null, msg: '' };
 
   /* いま直している種目の一覧（記録画面なら記録、メニュー編集ならメニュー） */
   function curItems() { return ui.menuEdit ? ui.menuEdit.exercises : ui.record.items; }
@@ -572,6 +572,13 @@
   }
 
   function sheetHtml() {
+    if (ui.add) {
+      return '<div class="scrim" data-act="addCancel"><div class="sheet" role="dialog" aria-label="種目を追加" data-stop="1"><div class="grab"></div>' +
+        '<div style="display:flex;justify-content:space-between;align-items:center"><div class="cap" style="font-size:.9375rem">種目を追加</div><button class="link" data-act="addCancel">やめる</button></div>' +
+        '<input id="addname" class="direct" type="text" maxlength="30" autocomplete="off" value="' + esc(ui.add.text) + '" placeholder="種目の名前を入れる（例：スクワット）" aria-label="種目の名前">' +
+        '<div id="addsug">' + sugHtml(ui.add.text) + '</div>' +
+        '<button class="btn p big" style="margin-top:14px" data-act="addOk">決定</button></div></div>';
+    }
     if (ui.img && IMAGES[ui.img]) {
       return '<div class="scrim" data-act="imgClose"><div class="sheet" role="dialog" aria-label="' + esc(ui.img) + 'の画像" data-stop="1"><div class="grab"></div>' +
         '<div style="display:flex;justify-content:space-between;align-items:center"><div class="cap" style="font-size:.9375rem">' + esc(ui.img) + '</div><button class="link" data-act="imgClose">とじる</button></div>' +
@@ -671,6 +678,7 @@
     else if (ui.view === 'menu') body = ui.menuEdit ? viewMenuEdit() : viewMenu();
     else body = viewHome();
     app.innerHTML = body + sheetHtml();
+    if (ui.add && ui.add.focus) { ui.add.focus = false; var af = document.getElementById('addname'); if (af && af.focus) af.focus(); }
     document.documentElement.style.setProperty('--scale', String(data.settings.textScale || 1));
     window.scrollTo(0, y);
   }
@@ -845,6 +853,45 @@
     ui.record.items.push({ name: name, weight: p.weight, reps: p.reps, sets: p.sets, useWeight: p.useWeight, kind: p.kind, minutes: p.minutes, prev: last ? { weight: p.weight, reps: p.reps, sets: p.sets, useWeight: p.useWeight, minutes: p.minutes } : null });
   }
 
+  function foldName(s) { /* ひらがな→カタカナ、全角半角・大小・空白・「・」をそろえる */
+    return String(s).normalize('NFKC').toLowerCase().replace(/[ぁ-ゖ]/g, function (c) { return String.fromCharCode(c.charCodeAt(0) + 0x60); }).replace(/[\s・]/g, '');
+  }
+  function suggestions(text) { /* メニューと過去の記録にある種目から、最大8個 */
+    var q = foldName(text), seen = Object.create(null), names = [], out = [];
+    if (!q) return out;
+    data.menus.forEach(function (m) { m.exercises.forEach(function (ex) { names.push(ex.name); }); });
+    names.concat(exerciseNames()).forEach(function (n) {
+      if (seen[n]) return; seen[n] = true;
+      var i = foldName(n).indexOf(q);
+      if (i >= 0) out.push({ n: n, head: i === 0 });
+    });
+    out.sort(function (a, b) { return (b.head ? 1 : 0) - (a.head ? 1 : 0); });
+    return out.slice(0, 8).map(function (o) { return o.n; });
+  }
+  function sugHtml(text) {
+    if (!text.trim()) return '';
+    var s = suggestions(text);
+    if (!s.length) return '<div class="sub" style="font-size:.875rem;padding:6px 2px">同じ名前の種目はありません。「決定」で新しく足せます</div>';
+    return '<div class="cap" style="margin-top:6px">すでにある種目</div><div class="chips">' + s.map(function (n) { return '<button class="chip" data-act="addPick" data-n="' + esc(n) + '">' + esc(n) + '</button>'; }).join('') + '</div>';
+  }
+  function menuDef(name) { /* 保存済みメニューにある種目の値（時間の種目かどうかも） */
+    var r = null;
+    data.menus.some(function (m) { return m.exercises.some(function (ex) {
+      if (ex.name !== name) return false;
+      r = { weight: ex.weight, reps: ex.reps, sets: ex.sets, useWeight: usesWeight(ex), kind: ex.kind, minutes: ex.minutes }; return true;
+    }); });
+    return r;
+  }
+  function addFinish(raw) {
+    var a = ui.add, name = String(raw || '').trim().slice(0, 30);
+    if (!name) return;
+    ui.add = null;
+    var def = menuDef(name) || { weight: 0, reps: 10, sets: 3, useWeight: false };
+    if (a.mode === 'rec') pushItem(name, def);
+    else if (a.mode === 'draft') { var last = lastValues(name), p = last || def; draftMenu().exercises.push({ name: name, weight: p.weight, reps: p.reps, sets: p.sets, useWeight: p.useWeight, kind: p.kind, minutes: p.minutes }); }
+    else menuAddItem(name, def);
+  }
+
   var acts = {
     export: exportBackup,
     importPick: function () { importInput.click(); },
@@ -930,11 +977,7 @@
     meRemove: function (v, el) { ui.menuEdit.exercises.splice(+el.dataset.i, 1); },
     meAddCand: function (v, el) { menuAddItem(el.dataset.n, { weight: 0, reps: 10, sets: 3, useWeight: false }); },
     meAddRun: function () { menuAddItem('ランニング', { weight: 0, reps: 5, sets: 1, useWeight: false, kind: 'time', minutes: 1 }); },
-    meAddFree: function () {
-      var name = window.prompt('種目の名前を入れてください');
-      if (!name || !name.trim()) return;
-      menuAddItem(name.trim().slice(0, 30), { weight: 0, reps: 10, sets: 3, useWeight: false });
-    },
+    meAddFree: function () { ui.add = { mode: 'menu', text: '', focus: true }; },
     graphTab: function (v) { ui.graph = newGraph(); ui.graph.tab = v; window.scrollTo(0, 0); },
     graphOpen: function (v, el) { ui.graph = newGraph(); ui.graph.name = el.dataset.n; window.scrollTo(0, 0); },
     graphBack: function () { ui.graph = newGraph(); window.scrollTo(0, 0); },
@@ -946,14 +989,7 @@
     pickMenu: function (v) { ui.pickedMenu = v; ui.draft = null; }, /* 選び直すと、保存済みのメニューからコピーし直す */
     blankMenu: function () { ui.draft = { id: null, name: 'その日のメニュー', exercises: [] }; },
     draftRemove: function (v, el) { draftMenu().exercises.splice(+el.dataset.i, 1); },
-    draftAdd: function () {
-      var name = window.prompt('種目の名前を入れてください');
-      if (!name || !name.trim()) return;
-      var last = lastValues(name.trim().slice(0, 30));
-      draftMenu().exercises.push(last
-        ? { name: name.trim().slice(0, 30), weight: last.weight, reps: last.reps, sets: last.sets, useWeight: last.useWeight, kind: last.kind, minutes: last.minutes }
-        : { name: name.trim().slice(0, 30), weight: 0, reps: 10, sets: 3, useWeight: false });
-    },
+    draftAdd: function () { ui.add = { mode: 'draft', text: '', focus: true }; },
     draftRun: function () {
       var last = lastValues('ランニング');
       draftMenu().exercises.push(last
@@ -998,12 +1034,10 @@
       curItems()[s.i][s.f] = s.value; ui.sheet = null;
     },
     removeEx: function (v, el) { ui.record.items.splice(+el.dataset.i, 1); },
-    addEx: function () {
-      var name = window.prompt('種目の名前を入れてください');
-      if (!name || !name.trim()) return;
-      name = name.trim().slice(0, 30);
-      pushItem(name, { weight: 0, reps: 10, sets: 3, useWeight: false });
-    },
+    addEx: function () { ui.add = { mode: 'rec', text: '', focus: true }; },
+    addPick: function (v, el) { addFinish(el.dataset.n); },
+    addOk: function () { addFinish(ui.add.text); },
+    addCancel: function () { ui.add = null; },
     addRun: function () { pushItem('ランニング', { weight: 0, reps: 5, sets: 1, useWeight: false, kind: 'time', minutes: 1 }); },
     toggleWeight: function (v, el) { var it = curItems()[+el.dataset.i]; it.useWeight = !it.useWeight; },
     finishRecord: finishRecord,
@@ -1027,12 +1061,17 @@
     if (!fn || el.disabled) return;
     if (ui.view === 'finish' && ui.finish) { var m = document.getElementById('memo'); if (m) ui.finish.memo = m.value; }
     if (ui.menuEdit) { var ne = document.getElementById('mename'); if (ne) ui.menuEdit.name = ne.value.slice(0, 30); }
+    if (ui.add) { var an = document.getElementById('addname'); if (an) ui.add.text = an.value.slice(0, 30); }
     fn(el.dataset.v, el);
     render();
   });
   document.addEventListener('input', function (e) {
     if (e.target && e.target.id === 'direct') { /* 入力中は再描画しない */ }
     if (e.target && e.target.id === 'mename' && ui.menuEdit) ui.menuEdit.name = e.target.value.slice(0, 30);
+    if (e.target && e.target.id === 'addname' && ui.add) {
+      ui.add.text = e.target.value.slice(0, 30);
+      var box = document.getElementById('addsug'); if (box) box.innerHTML = sugHtml(ui.add.text);
+    }
   });
 
   window.__workout = { data: function () { return data; }, ui: ui, render: render }; /* 動作確認用 */
