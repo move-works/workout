@@ -62,6 +62,20 @@
     return seed();
   }
   var data = load();
+  /* 腰痛対策メニューを、1回だけ足す。消したあとは戻さない */
+  (function () {
+    if (data.settings.backMenuAdded) return;
+    data.settings.backMenuAdded = true;
+    if (!data.menus.some(function (m) { return m.name === '腰痛対策'; })) {
+      var id = 'mback';
+      while (data.menus.some(function (m) { return m.id === id; })) id += 'x';
+      data.menus.push({ id: id, name: '腰痛対策', days: [5], exercises: [
+        { name: 'ドローイン（10秒キープ）', weight: 0, reps: 4, sets: 1, useWeight: false },
+        { name: '前屈ストレッチ', weight: 0, reps: 1, sets: 1, useWeight: false, kind: 'time', minutes: 1 },
+        { name: '膝つきプランク', weight: 0, reps: 1, sets: 1, useWeight: false, kind: 'time', minutes: 0.5 }] });
+    }
+    try { localStorage.setItem(KEY, JSON.stringify(data)); } catch (e) { storageOk = false; }
+  })();
   function save() { try { localStorage.setItem(KEY, JSON.stringify(data)); } catch (e) { storageOk = false; } }
 
   /* ---------- 日付 ---------- */
@@ -692,7 +706,8 @@
     var out = { version: 1, settings: {
       weeklyGoal: s.weeklyGoal == null ? null : num(s.weeklyGoal, 1, 7, 3),
       textScale: [1, 1.15, 1.3].indexOf(scale) >= 0 ? scale : 1,
-      lastBackup: typeof s.lastBackup === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(s.lastBackup) ? s.lastBackup : null
+      lastBackup: typeof s.lastBackup === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(s.lastBackup) ? s.lastBackup : null,
+      backMenuAdded: s.backMenuAdded === true
     }, menus: [], logs: {} };
     d.menus.slice(0, 50).forEach(function (m, idx) {
       if (!m || typeof m !== 'object') return;
