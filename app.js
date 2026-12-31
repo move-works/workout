@@ -94,11 +94,17 @@
   /* ---------- 小道具 ---------- */
   function esc(s) { return String(s).replace(/[&<>"']/g, function (c) { return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]; }); }
   function fmt(n) { return String(Math.round(n * 100) / 100); }
+  function fmtMin(m) { /* 分の数を「30秒」「1分」「1分30秒」の形に */
+    var s = Math.round(m * 60);
+    if (s === 0) return '0分';
+    if (s < 60) return s + '秒';
+    return Math.floor(s / 60) + '分' + (s % 60 ? (s % 60) + '秒' : '');
+  }
   function clamp(v, lo, hi) { return Math.min(hi, Math.max(lo, v)); }
   /* 重さを使う種目か。記録に印がなければ、重さが0より大きいかで決める */
   function isTime(it) { return it.kind === 'time'; } /* 時間の種目（ランニングなど）: 時間 × 回数 */
   function usesWeight(it) { if (isTime(it)) return false; return typeof it.useWeight === 'boolean' ? it.useWeight : it.weight > 0; }
-  function summary(it) { if (isTime(it)) return fmt(it.minutes) + '分 × ' + it.reps + '回'; return (usesWeight(it) ? fmt(it.weight) + 'kg × ' : '') + it.reps + '回 × ' + it.sets + 'セット'; }
+  function summary(it) { if (isTime(it)) return fmtMin(it.minutes) + ' × ' + it.reps + '回'; return (usesWeight(it) ? fmt(it.weight) + 'kg × ' : '') + it.reps + '回 × ' + it.sets + 'セット'; }
   function face(l, size) {
     return '<svg viewBox="0 0 32 32" width="' + size + '" height="' + size + '" role="img" aria-label="' + MOODS[l] + '"><circle cx="16" cy="16" r="14" fill="none" stroke="currentColor" stroke-width="2"/><circle cx="11" cy="13" r="1.7" fill="currentColor"/><circle cx="21" cy="13" r="1.7" fill="currentColor"/><path d="' + MOUTH[l] + '" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg>';
   }
@@ -234,7 +240,7 @@
   }
 
   function chipHtml(i, f, ex) {
-    var v = ex[f], txt = f === 'weight' ? fmt(v) + 'kg' : f === 'reps' ? v + '回' : f === 'minutes' ? fmt(v) + '分' : v + 'セット';
+    var v = ex[f], txt = f === 'weight' ? fmt(v) + 'kg' : f === 'reps' ? v + '回' : f === 'minutes' ? fmtMin(v) : v + 'セット';
     var chg = ex.prev && ex.prev[f] !== v;
     return '<button class="chip n' + (chg ? ' chg' : '') + '" data-act="chip" data-i="' + i + '" data-f="' + f + '" aria-label="' + FIELDS[f].label + ' ' + txt + '。タップして変更">' + txt + '</button>';
   }
@@ -331,7 +337,7 @@
   var METRIC = { weight: { label: '重さ', unit: 'kg' }, reps: { label: '回数', unit: '回' }, minutes: { label: '時間', unit: '分' } };
   var RANGES = [['m1', '1か月', 30], ['m3', '3か月', 90], ['all', 'すべて', 0]];
   function fdate(k) { var d = parseKey(k); return (d.getMonth() + 1) + '/' + d.getDate() + '（' + DOW[dowIdx(d)] + '）'; }
-  function fmtVal(m, v) { return fmt(v) + METRIC[m].unit; }
+  function fmtVal(m, v) { return m === 'minutes' ? fmtMin(v) : fmt(v) + METRIC[m].unit; }
   /* その種目で見られる指標（時間・重さは、使った記録があるときだけ） */
   function metricsOf(name) {
     var w = false, t = false, m = [];
@@ -375,7 +381,7 @@
   function diffText(m, pts) {
     if (pts.length < 2) return '記録 1回';
     var d = Math.round((pts[pts.length - 1].v - pts[pts.length - 2].v) * 100) / 100;
-    return d === 0 ? '前回と同じ' : '前回比 ' + (d > 0 ? '+' : '−') + fmt(Math.abs(d)) + METRIC[m].unit;
+    return d === 0 ? '前回と同じ' : '前回比 ' + (d > 0 ? '+' : '−') + (m === 'minutes' ? fmtMin(Math.abs(d)) : fmt(Math.abs(d)) + METRIC[m].unit);
   }
   function sparkSvg(pts) {
     var p = pts.slice(-8);
@@ -543,12 +549,13 @@
         '</div></div>';
     }
     if (ui.sheet) {
-      var sh = ui.sheet, F = FIELDS[sh.f], ex = curItems()[sh.i];
+      var sh = ui.sheet, F = FIELDS[sh.f], ex = curItems()[sh.i], sec = sh.unit === 'sec';
       return '<div class="scrim" data-act="sheetBg"><div class="sheet" role="dialog" aria-label="' + esc(ex.name) + ' ' + F.label + '" data-stop="1"><div class="grab"></div>' +
         '<div style="display:flex;justify-content:space-between;align-items:center"><div class="cap" style="font-size:.9375rem">' + esc(ex.name) + ' ・ ' + F.label + '</div><button class="link" data-act="sheetReset">元にもどす</button></div>' +
-        '<div class="val n"><b>' + fmt(sh.value) + '</b><span> ' + F.unit + '</span></div>' +
-        '<div class="center sub" style="font-size:.875rem">' + (ui.menuEdit ? '元の値 ' : '前回 ') + (ex.prev ? fmt(ex.prev[sh.f]) + F.unit : 'なし') + '</div>' +
-        '<div class="quick n">' + F.quick.map(function (q) { return '<button class="' + (q > 0 ? 'pl' : '') + '" data-act="quick" data-v="' + q + '">' + (q > 0 ? '+' : '−') + fmt(Math.abs(q)) + '</button>'; }).join('') + '</div>' +
+        '<div class="val n"><b>' + (sec ? Math.round(sh.value * 60) : fmt(sh.value)) + '</b><span> ' + (sec ? '秒' : F.unit) + '</span></div>' +
+        '<div class="center sub" style="font-size:.875rem">' + (ui.menuEdit ? '元の値 ' : '前回 ') + (ex.prev ? (sh.f === 'minutes' ? fmtMin(ex.prev.minutes) : fmt(ex.prev[sh.f]) + F.unit) : 'なし') + '</div>' +
+        (sh.f === 'minutes' ? '<div class="seg" role="group" aria-label="入力する単位"><button data-act="sheetUnit" data-v="min" class="' + (sec ? '' : 'on') + '">分</button><button data-act="sheetUnit" data-v="sec" class="' + (sec ? 'on' : '') + '">秒</button></div>' : '') +
+        '<div class="quick n">' + (sec ? [-30, -10, 10, 30] : F.quick).map(function (q) { return '<button class="' + (q > 0 ? 'pl' : '') + '" data-act="quick" data-v="' + q + '">' + (q > 0 ? '+' : '−') + fmt(Math.abs(q)) + '</button>'; }).join('') + '</div>' +
         '<input id="direct" class="direct n" type="number" inputmode="decimal" min="0" max="' + F.max + '" step="any" placeholder="数字をじかに入力する" aria-label="数字をじかに入力する">' +
         '<button class="btn p big" style="margin-top:14px" data-act="sheetOk">決定</button></div></div>';
     }
@@ -924,13 +931,22 @@
       ui.view = !ui.record.editing && ui.record.date === dkey(new Date()) ? 'home' : 'cal';
       ui.record = null;
     },
-    chip: function (v, el) { var i = +el.dataset.i, f = el.dataset.f; ui.sheet = { i: i, f: f, value: curItems()[i][f] }; },
+    chip: function (v, el) {
+      var i = +el.dataset.i, f = el.dataset.f, val = curItems()[i][f];
+      ui.sheet = { i: i, f: f, value: val };
+      if (f === 'minutes' && val > 0 && (val < 1 || Math.round(val * 60) % 60 !== 0)) ui.sheet.unit = 'sec';
+    },
+    sheetUnit: function (v) { ui.sheet.unit = v === 'sec' ? 'sec' : 'min'; },
     sheetBg: function () { ui.sheet = null; },
     sheetReset: function () { var s = ui.sheet, it = curItems()[s.i]; s.value = it.prev ? it.prev[s.f] : s.value; },
-    quick: function (v) { var s = ui.sheet; s.value = clamp(Math.round((s.value + parseFloat(v)) * 100) / 100, 0, FIELDS[s.f].max); },
+    quick: function (v) {
+      var s = ui.sheet;
+      if (s.unit === 'sec') { s.value = clamp(Math.round(s.value * 60 + parseFloat(v)), 0, FIELDS.minutes.max * 60) / 60; return; }
+      s.value = clamp(Math.round((s.value + parseFloat(v)) * 100) / 100, 0, FIELDS[s.f].max);
+    },
     sheetOk: function () {
       var s = ui.sheet, inp = document.getElementById('direct');
-      if (inp && inp.value !== '') { var n = parseFloat(inp.value); if (isFinite(n)) s.value = clamp(Math.round(n * 100) / 100, 0, FIELDS[s.f].max); }
+      if (inp && inp.value !== '') { var n = parseFloat(inp.value); if (isFinite(n)) s.value = s.unit === 'sec' ? clamp(Math.round(n), 0, FIELDS.minutes.max * 60) / 60 : clamp(Math.round(n * 100) / 100, 0, FIELDS[s.f].max); }
       curItems()[s.i][s.f] = s.value; ui.sheet = null;
     },
     removeEx: function (v, el) { ui.record.items.splice(+el.dataset.i, 1); },
