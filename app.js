@@ -18,7 +18,8 @@
     'サイド・プランク': 'images/side-plank.jpg',
     'バードドッグ': 'images/bird-dog.jpg',
     'ヒップリフト': 'images/hip-lift.jpg',
-    '立ったまま腰そらし（3秒キープ）': 'images/standing-back-extension.jpg'
+    '立ったまま腰そらし（3秒キープ）': 'images/standing-back-extension.jpg',
+    'ルーマニアンデッドリフト': 'images/romanian-deadlift.jpg'
   };
   var ICONS = {
     today: '<svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M8 12.5l2.7 2.7L16 9.5"/></svg>',
@@ -121,6 +122,17 @@
     var name = '立ったまま腰そらし（3秒キープ）';
     if (m && !m.exercises.some(function (e) { return e.name === name; })) {
       m.exercises.push({ name: name, weight: 0, reps: 2, sets: 5, useWeight: false });
+    }
+    save();
+  })();
+  /* 下半身に、ルーマニアンデッドリフトを1回だけ足す。消したあとは戻さない */
+  (function () {
+    if (data.settings.rdlAdded) return;
+    data.settings.rdlAdded = true;
+    var m = data.menus.filter(function (x) { return x.name === '下半身'; })[0];
+    var name = 'ルーマニアンデッドリフト';
+    if (m && !m.exercises.some(function (e) { return e.name === name; })) {
+      m.exercises.push({ name: name, weight: 0, reps: 15, sets: 3, useWeight: false });
     }
     save();
   })();
