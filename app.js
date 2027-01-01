@@ -98,42 +98,23 @@
     });
     if (changed) save();
   })();
-  /* 腰痛対策に、サイド・プランク／バードドッグ／ヒップリフトを1回だけ足す。消したあとは戻さない */
+  /* あとから足す種目。flag ごとに1回だけ足し、消したあとは戻さない。
+     種目を足すときは、この一覧の末尾に、新しい flag を付けて1行足す */
+  var ADDITIONS = [
+    { flag: 'backMenuMore', menu: '腰痛対策', exercise: { name: 'サイド・プランク', weight: 0, reps: 2, sets: 1, useWeight: false, kind: 'time', minutes: 20 / 60 } },
+    { flag: 'backMenuMore', menu: '腰痛対策', exercise: { name: 'バードドッグ', weight: 0, reps: 5, sets: 1, useWeight: false } },
+    { flag: 'backMenuMore', menu: '腰痛対策', exercise: { name: 'ヒップリフト', weight: 0, reps: 10, sets: 1, useWeight: false } },
+    { flag: 'backMenuExtension', menu: '腰痛対策', exercise: { name: '立ったまま腰そらし（3秒キープ）', weight: 0, reps: 2, sets: 5, useWeight: false } },
+    { flag: 'rdlAdded', menu: '下半身', exercise: { name: 'ルーマニアンデッドリフト', weight: 0, reps: 15, sets: 3, useWeight: false } }
+  ];
   (function () {
-    if (data.settings.backMenuMore) return;
-    data.settings.backMenuMore = true;
-    var m = data.menus.filter(function (x) { return x.name === '腰痛対策'; })[0];
-    if (m) {
-      [
-        { name: 'サイド・プランク', weight: 0, reps: 2, sets: 1, useWeight: false, kind: 'time', minutes: 20 / 60 },
-        { name: 'バードドッグ', weight: 0, reps: 5, sets: 1, useWeight: false },
-        { name: 'ヒップリフト', weight: 0, reps: 10, sets: 1, useWeight: false }
-      ].forEach(function (ex) {
-        if (!m.exercises.some(function (e) { return e.name === ex.name; })) m.exercises.push(ex);
-      });
-    }
-    save();
-  })();
-  /* 腰痛対策に、立ったまま腰そらしを1回だけ足す。消したあとは戻さない */
-  (function () {
-    if (data.settings.backMenuExtension) return;
-    data.settings.backMenuExtension = true;
-    var m = data.menus.filter(function (x) { return x.name === '腰痛対策'; })[0];
-    var name = '立ったまま腰そらし（3秒キープ）';
-    if (m && !m.exercises.some(function (e) { return e.name === name; })) {
-      m.exercises.push({ name: name, weight: 0, reps: 2, sets: 5, useWeight: false });
-    }
-    save();
-  })();
-  /* 下半身に、ルーマニアンデッドリフトを1回だけ足す。消したあとは戻さない */
-  (function () {
-    if (data.settings.rdlAdded) return;
-    data.settings.rdlAdded = true;
-    var m = data.menus.filter(function (x) { return x.name === '下半身'; })[0];
-    var name = 'ルーマニアンデッドリフト';
-    if (m && !m.exercises.some(function (e) { return e.name === name; })) {
-      m.exercises.push({ name: name, weight: 0, reps: 15, sets: 3, useWeight: false });
-    }
+    var todo = ADDITIONS.filter(function (a) { return !data.settings[a.flag]; });
+    if (!todo.length) return;
+    todo.forEach(function (a) {
+      data.settings[a.flag] = true;
+      var m = data.menus.filter(function (x) { return x.name === a.menu; })[0];
+      if (m && !m.exercises.some(function (e) { return e.name === a.exercise.name; })) m.exercises.push(a.exercise);
+    });
     save();
   })();
   function save() { try { localStorage.setItem(KEY, JSON.stringify(data)); } catch (e) { storageOk = false; } }
