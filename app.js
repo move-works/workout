@@ -17,7 +17,8 @@
     'ドローイン・プランク': 'images/draw-in-plank.jpg',
     'サイド・プランク': 'images/side-plank.jpg',
     'バードドッグ': 'images/bird-dog.jpg',
-    'ヒップリフト': 'images/hip-lift.jpg'
+    'ヒップリフト': 'images/hip-lift.jpg',
+    '立ったまま腰そらし（3秒キープ）': 'images/standing-back-extension.jpg'
   };
   var ICONS = {
     today: '<svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M8 12.5l2.7 2.7L16 9.5"/></svg>',
@@ -109,6 +110,17 @@
       ].forEach(function (ex) {
         if (!m.exercises.some(function (e) { return e.name === ex.name; })) m.exercises.push(ex);
       });
+    }
+    save();
+  })();
+  /* 腰痛対策に、立ったまま腰そらしを1回だけ足す。消したあとは戻さない */
+  (function () {
+    if (data.settings.backMenuExtension) return;
+    data.settings.backMenuExtension = true;
+    var m = data.menus.filter(function (x) { return x.name === '腰痛対策'; })[0];
+    var name = '立ったまま腰そらし（3秒キープ）';
+    if (m && !m.exercises.some(function (e) { return e.name === name; })) {
+      m.exercises.push({ name: name, weight: 0, reps: 2, sets: 5, useWeight: false });
     }
     save();
   })();
