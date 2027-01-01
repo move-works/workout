@@ -20,7 +20,8 @@
     'ヒップリフト': 'images/hip-lift.jpg',
     '立ったまま腰そらし（3秒キープ）': 'images/standing-back-extension.jpg',
     'ルーマニアンデッドリフト': 'images/romanian-deadlift.jpg',
-    '立ったままお尻締め': 'images/standing-glute-squeeze.jpg'
+    '立ったままお尻締め': 'images/standing-glute-squeeze.jpg',
+    'サイドランジ': 'images/side-lunge.jpg'
   };
   var ICONS = {
     today: '<svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M8 12.5l2.7 2.7L16 9.5"/></svg>',
@@ -107,7 +108,8 @@
     { flag: 'backMenuMore', menu: '腰痛対策', exercise: { name: 'ヒップリフト', weight: 0, reps: 10, sets: 1, useWeight: false } },
     { flag: 'backMenuExtension', menu: '腰痛対策', exercise: { name: '立ったまま腰そらし（3秒キープ）', weight: 0, reps: 2, sets: 5, useWeight: false } },
     { flag: 'rdlAdded', menu: '下半身', exercise: { name: 'ルーマニアンデッドリフト', weight: 0, reps: 15, sets: 3, useWeight: false } },
-    { flag: 'gluteSqueezeAdded', menu: '腰痛対策', exercise: { name: '立ったままお尻締め', weight: 0, reps: 20, sets: 1, useWeight: false, kind: 'time', minutes: 5 / 60 } }
+    { flag: 'gluteSqueezeAdded', menu: '腰痛対策', exercise: { name: '立ったままお尻締め', weight: 0, reps: 20, sets: 1, useWeight: false, kind: 'time', minutes: 5 / 60 } },
+    { flag: 'sideLungeAdded', menu: '下半身', exercise: { name: 'サイドランジ', weight: 0, reps: 20, sets: 1, useWeight: false } }
   ];
   (function () {
     var todo = ADDITIONS.filter(function (a) { return !data.settings[a.flag]; });
